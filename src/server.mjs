@@ -738,11 +738,14 @@ function liveBrowserBrief() {
   return liveBrowserBriefCache;
 }
 
-const PROMPT_LIVE_BROWSER = 'Nyalakan LIVE BROWSER remote untuk saya: jalankan Chrome headless dengan remote debugging + profil persisten, jalankan server live_browser.cjs, buat tunnel Cloudflare quick tunnel, lalu PUBLIKASIKAN URL lengkap (dengan token) ke saya dan simpan ke /workspace/output/live-browser/url.txt. Ikuti langkah persis di referensi skill.';
+const PROMPT_LIVE_BROWSER = 'Nyalakan LIVE BROWSER remote untuk saya: jalankan Chrome headless dengan remote debugging + profil persisten, jalankan server live_browser.cjs, buat tunnel Cloudflare quick tunnel, lalu PUBLIKASIKAN URL lengkap (dengan token) ke saya dan simpan ke /workspace/output/live-browser/url.txt. Ikuti langkah persis di referensi skill. PENTING: jalankan Chrome, server, dan tunnel dengan nohup/setsid supaya tetap hidup setelah giliran ini selesai.';
 
 function liveBrowserPrompt() {
   return PROMPT_LIVE_BROWSER + (liveBrowserBrief() ? '\n\n' + liveBrowserBrief() : '');
 }
+
+// Giliran pendek untuk memastikan tunnel hidup + memublikasikan URL.
+const PROMPT_LIVE_REPORT = 'Cek live browser sekarang: apakah Chrome CDP, server live_browser.cjs, dan tunnel Cloudflare masih jalan? Kalau ada yang mati, jalankan lagi (pakai nohup/setsid). Lalu PUBLIKASIKAN URL lengkap beserta token ke saya, dan pastikan tersimpan di /workspace/output/live-browser/url.txt. Jawab singkat: URL-nya.';
 
 // Ambil URL live browser dari drive (file live-browser/url.txt).
 async function liveBrowserUrl(key) {
@@ -782,9 +785,12 @@ async function handleCommand(msg) {
   }
   if (cmd === '/livebrowser' || cmd === '/live') {
     await startLiveBrowser(chatId, 'Menyiapkan live browser remote...');
-    await deliverTurn(chatId, liveBrowserPrompt());
-    // URL live browser dibuat agen di drive; kirim ke user setelah sempat lahir.
-    for (let i = 0; i < 10; i++) {
+    try { await deliverTurn(chatId, liveBrowserPrompt()); } catch (e) {
+      log('live browser setup gagal: ' + String((e && e.message) || e).slice(0, 140));
+    }
+    // Giliran 2+: status + publikasi URL. URL diambil dari drive karena
+    // jawaban agen bisa terpotong oleh formatAnswer.
+    for (let i = 0; i < 3; i++) {
       const url = await liveBrowserUrl(key);
       if (url) {
         await sendMessage(chatId, 'Browser live siap. Buka tautan ini (token sudah ikut, jadi langsung terbuka):\n\n' + url
@@ -792,9 +798,16 @@ async function handleCommand(msg) {
           + '\n\nTautan ini publik - simpan baik-baik dan jangan dibagikan. Satu Remote Controller per sesi.');
         return true;
       }
-      await new Promise((r) => setTimeout(r, 6000));
+      try { await deliverTurn(chatId, PROMPT_LIVE_REPORT); } catch (e) {
+        log('live browser laporan gagal: ' + String((e && e.message) || e).slice(0, 140));
+      }
     }
-    await sendMessage(chatId, 'Live browser belum menghasilkan URL. Cek log atau minta "hidupkan lagi browser live-nya".');
+    const akhir = await liveBrowserUrl(key);
+    if (akhir) {
+      await sendMessage(chatId, 'Browser live siap: ' + akhir + '\n\nPublic - simpan, jangan dibagikan.');
+      return true;
+    }
+    await sendMessage(chatId, 'Live browser belum menghasilkan URL. Minta "hidupkan lagi browser live-nya" beberapa saat lagi.');
     return true;
   }
   if (cmd === '/browserlink' || cmd === '/linklive') {
