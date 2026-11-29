@@ -11,7 +11,7 @@ import path from 'node:path';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gibran-iso-'));
 process.env.PROFILE_DIR = tmp;
 
-const { isAccountUsableBy, assignStickyAccount, setPool } = await import('../src/users.mjs');
+const { isAccountUsableBy, assignStickyAccount, setPool, releaseAccount } = await import('../src/users.mjs');
 const { loadProfile } = await import('../src/user-store.mjs');
 
 let cek = 0;
@@ -82,6 +82,19 @@ try {
     const got = await assignStickyAccount('111', { pool, reserveFrom: 1000 });
     assert.equal(got.label, 'W2', 'harus lewat akun milik user lain');
     assert.equal(pool.accounts[0].owner, '222', 'kepemilikan akun user lain tidak boleh berubah');
+  });
+
+  await uji('akun yang gagal dipakai dilepas, user dapat akun lain', async () => {
+    const pool = { accounts: [
+      { label: 'V1', owner: '111' },
+      { label: 'V2' },
+    ] };
+    setPool(pool);
+    // Akun V1 dipakai lalu dibuang (mis. refresh token habis).
+    releaseAccount('111', 'V1');
+    const got = await assignStickyAccount('111', { pool, reserveFrom: 1000 });
+    assert.equal(got.label, 'V2', 'harus dapat akun lain, bukan akun yang dibuang');
+    assert.equal(pool.accounts[0].owner, '', 'kepemilikan akun yang dibuang harus dilepas');
   });
 
   console.log('isolation: ' + cek + ' pemeriksaan lolos');

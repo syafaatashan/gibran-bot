@@ -406,8 +406,20 @@ async function cloudTurn(chatId, text) {
       log('gagal ambil akun user: ' + String((e && e.message) || e).slice(0, 120));
     }
     if (!acc) {
-      const fb = await ensureAccount();
-      acc = { label: fb.label, agentId: fb.agentId, accessToken: fb.accessToken };
+      // Akun global dipakai user lain - TIDAK boleh dipinjam. Ambil akun
+      // khusus user ini; kalau tidak ada, gagalkan (jangan campur data).
+      try {
+        const fresh = await assignStickyAccount(key, { pool });
+        acc = {
+          label: fresh.label,
+          agentId: fresh.agentId,
+          accessToken: await tokenForLabel(fresh.label),
+        };
+      } catch (e2) {
+        log('tidak ada akun khusus untuk user ' + key + ': '
+          + String((e2 && e2.message) || e2).slice(0, 140));
+        throw new Error('belum ada akun khusus untuk pengguna ini, coba lagi sebentar');
+      }
     }
     label = acc.label;
     token = acc.accessToken;

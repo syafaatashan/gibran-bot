@@ -101,7 +101,11 @@ export function adoptAccount(label, chatId) {
     try { saveProfile(key, { accountLabel: l }); } catch { /* abaikan */ }
     return { ok: true, adopted: true };
   }
-  if (owner === key) return { ok: true, adopted: true, owner };
+  if (owner === key) {
+    // Akun memang milik user ini: sinkronkan juga profilnya.
+    try { saveProfile(key, { accountLabel: l }); } catch { /* abaikan */ }
+    return { ok: true, adopted: true, owner };
+  }
   return { ok: false, adopted: false, owner, reason: 'akun dipakai user lain' };
 }
 
@@ -132,18 +136,36 @@ export async function ensureAccount(chatId) {
         try { releaseAccount(key, prof.accountLabel); } catch { /* abaikan */ }
       }
     }
-    try {
-      const sticky = await assignStickyAccount(key, { pool });
-      const token = await pool.tokenFor(sticky.label);
-      const owned = pool.accounts.find((a) => a && String(a.label || a.email || '') === String(sticky.label));
-      if (owned) owned.owner = key;
-      pool.persist();
-      state.accounts.currentIndex = pool.accounts.indexOf(owned);
-      state.accounts.currentLabel = sticky.label;
-      saveStore();
-      return { label: sticky.label, agentId: sticky.agentId, accessToken: token, account: owned };
-    } catch (e) {
-      log('gagal assign akun sticky: ' + String((e && e.message) || e).slice(0, 120));
+    // Cari akun khusus user ini. Kalau refresh token akun yang dapat sudah
+    // habis (sekali-pakai), tandai mati lalu coba akun berikutnya.
+    for (let attempt = 0; attempt < 6; attempt++) {
+      let sticky = null;
+      try {
+        sticky = await assignStickyAccount(key, { pool });
+      } catch (e) {
+        log('gagal assign akun sticky: ' + String((e && e.message) || e).slice(0, 120));
+        break;
+      }
+      try {
+        const token = await pool.tokenFor(sticky.label);
+        const owned = pool.accounts.find((x) => x && String(x.label || x.email || '') === String(sticky.label));
+        if (owned) owned.owner = key;
+        pool.persist();
+        state.accounts.currentIndex = pool.accounts.indexOf(owned);
+        state.accounts.currentLabel = sticky.label;
+        saveStore();
+        return { label: sticky.label, agentId: sticky.agentId, accessToken: token, account: owned };
+      } catch (e) {
+        const owned = pool.accounts.find((x) => x && String(x.label || x.email || '') === String(sticky.label));
+        if (owned) {
+          owned.dead = true;
+          owned.deadReason = 'invalid_grant';
+          owned.owner = '';
+        }
+        pool.persist();
+        try { releaseAccount(key, sticky.label); } catch { /* abaikan */ }
+        log('akun ' + sticky.label + ' refresh gagal -> tandai mati, coba akun lain');
+      }
     }
   }
   // Self-healing: token bisa ditolak虽然 belum kedaluwarsa (mis. sudah dipakai
