@@ -23,7 +23,7 @@ import { formatAnswer, chunkText } from './format.mjs';
 import {
   MAIN_MENU, APPLY_CONFIRM, MODE_MENU, BROWSER_MENU, toInlineKeyboard,
   CB_SCAN, CB_CV, CB_APPLY, CB_STATUS, CB_BROWSER, CB_MODE_CONFIRM, CB_MODE_AUTO,
-  CB_APPLY_YES, CB_APPLY_NO, CB_REMOTE, CB_TAKEOVER, CB_RESUME, CB_BACK, CB_RELOAD,
+  CB_APPLY_YES, CB_APPLY_NO, CB_REMOTE, CB_TAKEOVER, CB_RESUME, CB_BACK, CB_RELOAD, CB_BROWSER_START,
 } from './keyboard.mjs';
 import { listDrive, pickNewNodes, sendableFiles, imageBytes, downloadFile, seenKey } from './cloud-files.mjs';
 import { FrameRelay } from './cloud-browser.mjs';
@@ -453,6 +453,7 @@ const HELP_TEXT = [
 const PROMPT_SCAN = 'Cari lowongan baru sesuai preferensi saya. Ikuti protokol frame browser: tulis frame_latest.png dan frame_status.json setiap langkah penting, simpan hasil ke /workspace/output/Job_Listings.csv, lalu ringkas temuan dalam pesan pendek.';
 const PROMPT_CV = 'Lengkapi CV master saya. Tanya satu data per giliran, jangan menggila.';
 const PROMPT_APPLY = 'Siapkan bahan lamaran untuk lowongan yang saya pilih: resume_tailored.md, cover_letter.md, followup_email.md, isi formulir di browser, tampilkan ringkasan plus screenshot, dan tunggu persetujuan saya sebelum submit.';
+const PROMPT_BROWSER_START = 'Buka browser sekarang (Chromium/Playwright di sandboxmu), ambil screenshot viewport, lalu tulis frame_status.json (goal, url, step, caption) dan frame_latest.png ke /workspace/output. Setelah itu jelaskan singkat apa yang terlihat di layar.';
 
 async function handleCommand(msg) {
   const chatId = msg.chat && msg.chat.id;
@@ -535,6 +536,16 @@ async function handleCallbackQuery(update) {
   }
   if (data === CB_REMOTE) {
     await say(renderRemoteHelp('https://agent.minimax.io'), BROWSER_MENU);
+    return;
+  }
+  if (data === CB_BROWSER_START) {
+    await say('Menyalakan browser cloud. Frame akan muncul di live view dalam beberapa detik.');
+    try {
+      const lease = leaseForChat(key);
+      const label = (lease && lease.label) || (currentAccount() || {}).label;
+      if (label) await frameRelay.start(key, await tokenForLabel(label));
+    } catch { /* abaikan */ }
+    await deliverTurn(chatId, PROMPT_BROWSER_START);
     return;
   }
   if (data === CB_TAKEOVER) {
@@ -896,6 +907,15 @@ const server = http.createServer((req, res) => {
     const chatId = chatByToken(token);
     if (!chatId) return send(res, 401, { ok: false, error: 'token live view salah' });
     return (async () => {
+      // Nyalakan relay saat live view dibuka: frame terbaru langsung ter-cache
+      // dan polling berjalan walau belum ada giliran browser yang aktif.
+      try {
+        const lease = leaseForChat(chatId);
+        const label = (lease && lease.label) || (currentAccount() || {}).label;
+        if (label) await frameRelay.start(chatId, await tokenForLabel(label));
+      } catch (e) {
+        log('relay live view gagal dinyalakan: ' + String((e && e.message) || e).slice(0, 120));
+      }
       let status = null;
       try { status = await frameRelay.getStatus(chatId); } catch { status = null; }
       const html = renderLiveView({ token, chatId, status, frameUrl: '/browser/frame.jpg' });
@@ -914,7 +934,16 @@ const server = http.createServer((req, res) => {
         const fr = await frameRelay.getFrame(chatId);
         file = fr && (fr.path || fr.filePath);
       } catch { file = null; }
-      if (!file || !fs.existsSync(file)) return send(res, 202, { ok: false, error: 'belum ada frame' });
+      if (!file || !fs.existsSync(file)) {
+        // Cache kosong (mis. baru restart): ambil frame terakhir dari Drive.
+        try {
+          const last = await frameRelay.lastFrame(chatId);
+          file = last && (last.path || last.filePath);
+        } catch { file = null; }
+      }
+      if (!file || !fs.existsSync(file)) {
+        return send(res, 202, { ok: false, error: 'belum ada frame - tekan Mulai browser untuk menjalankan browser cloud' });
+      }
       const buf = fs.readFileSync(file);
       res.writeHead(200, {
         'content-type': 'image/jpeg',
@@ -935,6 +964,25 @@ const server = http.createServer((req, res) => {
         const token = String(body.token || '');
         const chatId = chatByToken(token);
         if (!chatId) return send(res, 401, { ok: false, error: 'token live view salah' });
+        const inType = String(body.type || '');
+        if (inType === 'takeover' || inType === 'release') {
+          const manual = inType === 'takeover';
+          patchProfile(chatId, { manual });
+          if (!manual) frameRelay.releaseManual(chatId);
+          return send(res, 200, {
+            ok: true,
+            message: manual ? 'Kamu memegang kontrol browser. Klik atau ketik langsung di frame.' : 'Bot lanjut lagi.',
+          });
+        }
+        if (inType === 'start') {
+          try {
+            const lease = leaseForChat(chatId);
+            const label = (lease && lease.label) || (currentAccount() || {}).label;
+            if (label) await frameRelay.start(chatId, await tokenForLabel(label));
+          } catch { /* abaikan */ }
+          deliverTurn(chatId, PROMPT_BROWSER_START).catch(() => {});
+          return send(res, 200, { ok: true, started: true });
+        }
         const action = {
           type: String(body.type || 'click'),
           x: Number(body.x || 0),

@@ -15,13 +15,14 @@ export const CB_TAKEOVER = 'gibran:browser:takeover';
 export const CB_RESUME = 'gibran:browser:resume';
 export const CB_BACK = 'gibran:browser:back';
 export const CB_RELOAD = 'gibran:browser:reload';
+export const CB_BROWSER_START = 'gibran:browser:start';
 // tambahan: tombol "Mode" di menu utama membuka menu mode
 export const CB_MODE_MENU = 'gibran:mode';
 
 export const ALL_CALLBACKS = Object.freeze([
   CB_SCAN, CB_CV, CB_APPLY, CB_STATUS, CB_BROWSER, CB_MODE_MENU,
   CB_MODE_CONFIRM, CB_MODE_AUTO, CB_APPLY_YES, CB_APPLY_NO, CB_REMOTE,
-  CB_TAKEOVER, CB_RESUME, CB_BACK, CB_RELOAD,
+  CB_TAKEOVER, CB_RESUME, CB_BACK, CB_RELOAD, CB_BROWSER_START,
 ]);
 
 const btn = (text, callback_data) => ({ text, callback_data });
@@ -41,8 +42,9 @@ export const MODE_MENU = [
 ];
 
 export const BROWSER_MENU = [
-  [btn('Ambil alih', CB_TAKEOVER), btn('Kembali ke bot', CB_REMOTE)],
-  [btn('Back', CB_BACK), btn('Reload', CB_RELOAD)],
+  [btn('Mulai browser', CB_BROWSER_START), btn('Ambil alih', CB_TAKEOVER)],
+  [btn('Kembali ke bot', CB_REMOTE), btn('Reload', CB_RELOAD)],
+  [btn('Back', CB_BACK)],
 ];
 
 // ubah baris tombol jadi reply_markup Telegram

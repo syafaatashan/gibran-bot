@@ -5,6 +5,7 @@ import {
   toInlineKeyboard, findByCallback,
   CB_SCAN, CB_CV, CB_APPLY, CB_STATUS, CB_BROWSER, CB_MODE_CONFIRM, CB_MODE_AUTO,
   CB_APPLY_YES, CB_APPLY_NO, CB_REMOTE, CB_TAKEOVER, CB_RESUME, CB_BACK, CB_RELOAD,
+  CB_BROWSER_START,
 } from '../src/keyboard.mjs';
 
 let cek = 0;
@@ -117,14 +118,16 @@ try {
   });
 
   uji('layout menu browser sesuai', () => {
-    assert.equal(BROWSER_MENU.length, 2);
-    assert.deepEqual(BROWSER_MENU.map((r) => r.length), [2, 2]);
+    assert.equal(BROWSER_MENU.length, 3);
+    assert.deepEqual(BROWSER_MENU.map((r) => r.length), [2, 2, 1]);
     assert.deepEqual(BROWSER_MENU.map((r) => r.map((b) => b.text)), [
-      ['Ambil alih', 'Kembali ke bot'],
-      ['Back', 'Reload'],
+      ['Mulai browser', 'Ambil alih'],
+      ['Kembali ke bot', 'Reload'],
+      ['Back'],
     ]);
-    assert.equal(BROWSER_MENU[1][0].callback_data, CB_BACK);
-    assert.equal(BROWSER_MENU[1][1].callback_data, CB_RELOAD);
+    assert.equal(BROWSER_MENU[0][0].callback_data, CB_BROWSER_START);
+    assert.equal(BROWSER_MENU[0][1].callback_data, CB_TAKEOVER);
+    assert.equal(BROWSER_MENU[2][0].callback_data, CB_BACK);
   });
 
   uji('cari tombol lewat callback data', () => {

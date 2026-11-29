@@ -53,6 +53,18 @@ function prettyKey(k) {
   return s;
 }
 
+// Node frame: utamakan frame_latest.png, kalau tidak ada pakai screenshot
+// terbaru di drive (nama file lain dari agen tetap berguna untuk live view).
+export function pickFrameNode(nodes) {
+  const list = Array.isArray(nodes) ? nodes : [];
+  const named = list.find((n) => n && String(n.name || '') === FRAME_NAME);
+  if (named) return named;
+  const imgs = list
+    .filter((n) => n && (n.category === 'images' || /^image\//i.test(String(n.mime || ''))))
+    .sort((a, b) => toMs(b.updatedAt) - toMs(a.updatedAt));
+  return imgs[0] || null;
+}
+
 export class FrameRelay {
   constructor({
     cloud,
@@ -151,7 +163,7 @@ export class FrameRelay {
     } catch (e) {
       return { ok: false, error: this.errText(e) };
     }
-    const frameNode = nodes.find((n) => n && String(n.name || '') === FRAME_NAME);
+    const frameNode = pickFrameNode(nodes);
     const statusNode = nodes.find((n) => n && String(n.name || '') === STATUS_NAME);
     const out = { ok: true, newFrame: false, newStatus: false, frame: null, status: null };
 
@@ -211,6 +223,32 @@ export class FrameRelay {
   // Status terakhir dari frame_status.json.
   async getStatus(chatId) {
     return this.cache.getMeta(String(chatId));
+  }
+
+  // Frame terakhir yang diketahui: dari cache, atau diunduh dari drive saat
+  // cache kosong (mis. live view dibuka setelah container restart).
+  async lastFrame(chatId) {
+    const key = String(chatId);
+    const cached = await this.cache.getFrame(key);
+    if (cached && cached.path) return { path: cached.path, updatedAt: cached.updatedAt };
+    const st = this.ensureSession(key);
+    if (!st || !st.token) return null;
+    let nodes = [];
+    try {
+      nodes = await this.listNodes(st.token);
+    } catch (e) {
+      this.log('gagal ambil frame terakhir: ' + this.errText(e));
+      return null;
+    }
+    const node = pickFrameNode(nodes);
+    if (!node || !node.cdnUrl) return null;
+    const buf = await this.downloadBytes(node.cdnUrl, st.token);
+    if (!buf || !buf.length) return null;
+    const meta = await this.cache.getMeta(key);
+    const saved = await this.cache.putFrame(key, buf, meta || undefined);
+    st.frameAt = toMs(node.updatedAt);
+    st.lastFrameAt = this.now();
+    return { path: saved.path, updatedAt: saved.updatedAt };
   }
 
   async isStale(chatId, maxAgeMs = 60000) {
