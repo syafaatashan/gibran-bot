@@ -1720,11 +1720,37 @@ async function schedulerTick() {
   }
 }
 
+// Bridge berkas berkala: kirim file baru dari drive ke user walau giliran
+// cloud-nya timeout atau gagal. Tanpa ini, hasil kerja agen (CSV, ringkasan)
+// tertahan di drive saja karena reply-nya tidak pernah sampai.
+let fileBridgeTimer = null;
+async function fileBridgeTick() {
+  let profiles = [];
+  try { profiles = listProfiles(); } catch (e) { return; }
+  for (const p of profiles) {
+    const key = String((p && p.chatId) || '');
+    if (!key) continue;
+    const lease = leaseForChat(key);
+    const label = (lease && lease.label) || '';
+    if (!label) continue;
+    try {
+      const token = await tokenForLabel(label);
+      const n = await deliverFiles(key, token, getProfile(key).seenDriveNodes);
+      if (n) log('bridge berkas: ' + n + ' file dikirim ke ' + key);
+    } catch (e) { /* abaikan */ }
+  }
+}
+
 function startScheduler() {
   if (schedulerTimer) return;
   schedulerTimer = setInterval(() => { schedulerTick(); }, 60000);
   if (schedulerTimer && typeof schedulerTimer.unref === 'function') schedulerTimer.unref();
   log('scheduler aktif: cek task jatuh tempo tiap 60 detik');
+  if (!fileBridgeTimer) {
+    fileBridgeTimer = setInterval(() => { fileBridgeTick(); }, 30000);
+    if (fileBridgeTimer && typeof fileBridgeTimer.unref === 'function') fileBridgeTimer.unref();
+    log('bridge berkas aktif: cek drive tiap 30 detik');
+  }
   // Cek pertama menyusul boot supaya task yang jatuh tempo saat container
   // mati tetap tertangani.
   setTimeout(() => { schedulerTick(); }, 8000);
