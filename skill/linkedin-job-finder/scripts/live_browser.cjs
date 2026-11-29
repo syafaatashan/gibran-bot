@@ -30,6 +30,11 @@ function arg(name, def) {
 }
 
 const CDP_URL = arg('cdp', 'http://127.0.0.1:9222');
+// Browser remote (Chrome milik user lewat tunnel):
+//   --cdp https://chrome.ashan.my.id --cdp-remote 1
+// Menghindari IP datacenter + deteksi headless, jadi situs anti-bot
+// (LinkedIn/Cloudflare) tidak memunculkan CAPTCHA.
+const CDP_REMOTE = arg('cdp-remote', '0') === '1';
 const PORT = Number(arg('port', '7801'));
 const TOKEN = arg('token', crypto.randomBytes(16).toString('hex'));
 const OUT_DIR = arg('out', '/workspace/output/live-browser');
@@ -49,10 +54,13 @@ class SimpleWS {
   connect() {
     const u = new URL(this.url);
     const key = crypto.randomBytes(16).toString('base64');
+    // wss:// (TLS) untuk browser remote lewat tunnel Cloudflare.
+    const secure = u.protocol === 'wss:' || u.protocol === 'https:';
+    const mod = secure ? require('https') : require('http');
     return new Promise((resolve, reject) => {
-      const req = http.request({
+      const req = mod.request({
         hostname: u.hostname,
-        port: u.port || 80,
+        port: u.port || (secure ? 443 : 80),
         path: u.pathname + (u.search || ''),
         headers: {
           Connection: 'Upgrade', Upgrade: 'websocket',
@@ -152,8 +160,9 @@ class CDP {
 function httpGetJson(url) {
   return new Promise((resolve, reject) => {
     const u = new URL(url);
-    const mod = u.protocol === 'https:' ? https : http;
-    const req = mod.request({ hostname: u.hostname, port: u.port || (u.protocol === 'https:' ? 443 : 80), path: u.pathname + (u.search || ''), method: 'GET' }, (res) => {
+    const secure = u.protocol === 'https:' || u.protocol === 'wss:';
+    const mod = secure ? https : http;
+    const req = mod.request({ hostname: u.hostname, port: u.port || (secure ? 443 : 80), path: u.pathname + (u.search || ''), method: 'GET' }, (res) => {
       let body = '';
       res.on('data', (d) => { body += d; });
       res.on('end', () => {
@@ -232,10 +241,11 @@ function wsAccept(key) {
 function httpJson(method, url, body) {
   return new Promise((resolve, reject) => {
     const u = new URL(url);
-    const mod = u.protocol === 'https:' ? https : http;
+    const secure = u.protocol === 'https:' || u.protocol === 'wss:';
+    const mod = secure ? https : http;
     const data = body === undefined ? null : Buffer.from(JSON.stringify(body));
     const req = mod.request({
-      hostname: u.hostname, port: u.port || (u.protocol === 'https:' ? 443 : 80),
+      hostname: u.hostname, port: u.port || (secure ? 443 : 80),
       path: u.pathname + (u.search || ''), method: method,
       headers: data ? { 'Content-Type': 'application/json', 'Content-Length': data.length } : {},
     }, (res) => {
@@ -305,6 +315,8 @@ function onCdpEvent(ev) {
 }
 
 async function pickTarget() {
+  // Tab baru = tab AKTIF = Chrome merendernya => screencast jalan.
+  // Ini berlaku juga untuk browser remote (Chrome milik user lewat tunnel).
   try {
     const t = await httpJson('PUT', CDP_URL + '/json/new?about:blank');
     if (t && t.webSocketDebuggerUrl) return t;
@@ -545,8 +557,11 @@ async function main() {
     cdp = await attachCdp();
     await cdp.send('Page.enable');
     await cdp.send('Runtime.enable');
+    // Tab latar tidak dirender Chrome -> screencast kosong. Fokuskan dulu.
+    await cdp.send('Page.bringToFront').catch(() => {});
     await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 60, maxWidth: 1152, maxHeight: 720, everyNthFrame: 1 });
     await cdp.send('Page.navigate', { url: START_URL }).catch(() => {});
+    await cdp.send('Page.bringToFront').catch(() => {});
   } catch (e) {
     console.log('GAGAL attaches CDP: ' + String((e && e.message) || e));
   }
