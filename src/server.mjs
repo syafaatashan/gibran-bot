@@ -260,6 +260,18 @@ function send(res, code, obj) {
   res.end(body);
 }
 
+// Tandai akun mati permanen (refresh token single-use sudah habis).
+function markDeadAccount(label) {
+  try {
+    const acc = pool.accounts.find((a) => a && String(a.label || a.email || '') === String(label));
+    if (!acc) return;
+    acc.dead = true;
+    acc.deadReason = 'invalid_grant';
+    acc.owner = '';
+    pool.persist();
+  } catch (e) { /* abaikan */ }
+}
+
 function opsOk(req) {
   return !CFG.opsToken || req.headers['x-ops-token'] === CFG.opsToken;
 }
@@ -427,7 +439,7 @@ async function cloudTurn(chatId, text) {
     first = true;
     setChatLease(key, { label, sessionId: sid, agentId: acc.agentId, owner: label, mode: 'cloud' });
   }
-  const content = first
+  let content = first
     ? CONTEXT + '\n\n' + userContextBlock(key) + '\n\n' + memoryBlock(key) + '\n\n---\n\n# PESAN PENGGUNA PERTAMA (Telegram)\n\n' + text
     : text;
   let reply = '';
@@ -440,7 +452,27 @@ async function cloudTurn(chatId, text) {
       fe.kind = injected === 'credit' ? ERR.CREDIT : ERR.OWNERSHIP;
       throw fe;
     }
-    const tok = token || await tokenForLabel(label);
+    // Akun lease bisa saja sudah mati (refresh token habis). Dalam hal itu
+    // giliran PINDAH ke akun milik user ini, bukan gagal dan bukan pinjam
+    // akun user lain.
+    let tok = token;
+    try {
+      tok = token || await tokenForLabel(label);
+    } catch (e) {
+      const msg = String((e && e.message) || e);
+      if (!/invalid_grant|401|Unauthorized|token expired/i.test(msg)) throw e;
+      log('akun ' + label + ' tidak bisa dipakai -> ganti akun milik user ' + key);
+      markDeadAccount(label);
+      try { clearChatLease(key); } catch { /* abaikan */ }
+      const accBaru = await ensureAccount(key);
+      label = accBaru.label;
+      tok = accBaru.accessToken;
+      sid = await cloudCreateSession(accBaru.agentId, 'gibran-bot-' + key, accBaru.accessToken);
+      first = true;
+      content = CONTEXT + '\n\n' + userContextBlock(key) + '\n\n' + memoryBlock(key)
+        + '\n\n---\n\n# PESAN PENGGUNA PERTAMA (Telegram)\n\n' + text;
+      setChatLease(key, { label, sessionId: sid, agentId: accBaru.agentId, owner: label, mode: 'cloud' });
+    }
     const out = await cloudPost(sid, content, { token: tok, sender: { agent_name: await agentIdForLabel(label) } });
     reply = (out && out.text) || '';
   } catch (e) {
