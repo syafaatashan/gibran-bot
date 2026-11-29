@@ -14,7 +14,7 @@ export const CFG = {
   accountsFile: process.env.ACCOUNTS_FILE || '/data/accounts.json',
   accountsSeedFile: process.env.ACCOUNTS_SEED_FILE || '/data/accounts.seed.json',
   accountsJson: process.env.ACCOUNTS_JSON || '',
-  skillDir: process.env.BOT_SKILL_DIR || '/app/skill/get-a-job',
+  skillDir: process.env.BOT_SKILL_DIR || '/app/skill/linkedin-job-finder',
   personaFile: process.env.BOT_PERSONA_FILE || '/app/agent/gibran-ai/agent.md',
   timezone: process.env.MINIMAX_TIMEZONE || 'Asia/Makassar',
   maxAttempts: Number(process.env.BOT_MAX_ATTEMPTS || 3),

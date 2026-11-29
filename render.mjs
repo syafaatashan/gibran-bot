@@ -22,11 +22,11 @@ for (const d of ['auth/prod/en/mcode-public', 'skills', 'agents', 'sessions', 'w
   mkdir(path.join(DATA, d));
 }
 
-// Skill get-a-job + persona agent gibran-ai selalu disalin dari image
+// Skill linkedin-job-finder + persona agent gibran-ai selalu disalin dari image
 // (isi image yang authoritative, volume hanya menyimpan sesi & state).
-const skillOk = copyIfPresent(path.join(APP, 'skill', 'get-a-job'), path.join(DATA, 'skills', 'get-a-job'));
+const skillOk = copyIfPresent(path.join(APP, 'skill', 'linkedin-job-finder'), path.join(DATA, 'skills', 'linkedin-job-finder'));
 const agentOk = copyIfPresent(path.join(APP, 'agent', 'gibran-ai'), path.join(DATA, 'agents', 'gibran-ai'));
-console.log('[render] skill get-a-job:', skillOk, '| agent gibran-ai:', agentOk);
+console.log('[render] skill linkedin-job-finder:', skillOk, '| agent gibran-ai:', agentOk);
 
 // config.yaml untuk runtime
 const tpl = path.join(APP, 'config.template.yaml');
