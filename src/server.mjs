@@ -663,6 +663,8 @@ const BOT_COMMANDS = [
   { command: 'summary', description: 'Ringkasan progres' },
   { command: 'status', description: 'Status pencarian' },
   { command: 'browser', description: 'Live view browser' },
+  { command: 'livebrowser', description: 'Live browser remote (kamu kendali)' },
+  { command: 'browserlink', description: 'Tautan live browser' },
   { command: 'feed', description: 'Lihat feed lowongan' },
   { command: 'saved', description: 'Lowongan tersimpan' },
   { command: 'ideas', description: 'Ide lowongan' },
@@ -723,6 +725,43 @@ function browserStartPrompt() {
   return PROMPT_BROWSER_START + (browserBrief() ? '\n\n' + browserBrief() : '');
 }
 
+// Brief live browser (server Node + tunnel publik) dikirim on-demand.
+let liveBrowserBriefCache = null;
+function liveBrowserBrief() {
+  if (liveBrowserBriefCache !== null) return liveBrowserBriefCache;
+  try {
+    const p = path.join(CFG.skillDir, 'references', 'live-browser.md');
+    liveBrowserBriefCache = fs.readFileSync(p, 'utf8');
+  } catch {
+    liveBrowserBriefCache = '';
+  }
+  return liveBrowserBriefCache;
+}
+
+const PROMPT_LIVE_BROWSER = 'Nyalakan LIVE BROWSER remote untuk saya: jalankan Chrome headless dengan remote debugging + profil persisten, jalankan server live_browser.cjs, buat tunnel Cloudflare quick tunnel, lalu PUBLIKASIKAN URL lengkap (dengan token) ke saya dan simpan ke /workspace/output/live-browser/url.txt. Ikuti langkah persis di referensi skill.';
+
+function liveBrowserPrompt() {
+  return PROMPT_LIVE_BROWSER + (liveBrowserBrief() ? '\n\n' + liveBrowserBrief() : '');
+}
+
+// Ambil URL live browser dari drive (file live-browser/url.txt).
+async function liveBrowserUrl(key) {
+  try {
+    const label = (leaseForChat(key) || {}).label || (currentAccount() || {}).label;
+    if (!label) return '';
+    const token = await tokenForLabel(label);
+    const nodes = await listDrive({ token });
+    const node = nodes.find((n) => /live[-_ ]?browser/i.test(n.name) && /url\.txt$/i.test(n.name))
+      || nodes.find((n) => /url\.txt$/i.test(n.name));
+    if (!node || !node.cdnUrl) return '';
+    const buf = await downloadFile(node.cdnUrl, token);
+    const txt = String(buf.toString('utf8') || '').trim();
+    return /^https?:\/\//i.test(txt) ? txt : '';
+  } catch (e) {
+    return '';
+  }
+}
+
 async function handleCommand(msg) {
   const chatId = msg.chat && msg.chat.id;
   const text = String((msg && msg.text) || '').trim();
@@ -739,6 +778,33 @@ async function handleCommand(msg) {
   }
   if (cmd === '/help') {
     await sendMessage(chatId, HELP_TEXT, { reply_markup: toInlineKeyboard(MAIN_MENU) });
+    return true;
+  }
+  if (cmd === '/livebrowser' || cmd === '/live') {
+    await startLiveBrowser(chatId, 'Menyiapkan live browser remote...');
+    await deliverTurn(chatId, liveBrowserPrompt());
+    // URL live browser dibuat agen di drive; kirim ke user setelah sempat lahir.
+    for (let i = 0; i < 10; i++) {
+      const url = await liveBrowserUrl(key);
+      if (url) {
+        await sendMessage(chatId, 'Browser live siap. Buka tautan ini (token sudah ikut, jadi langsung terbuka):\n\n' + url
+          + '\n\nAnda memegang kendali: mouse, keyboard, scroll, navigasi, tab. Ctrl+C menyalin, Ctrl+V menempel.'
+          + '\n\nTautan ini publik - simpan baik-baik dan jangan dibagikan. Satu Remote Controller per sesi.');
+        return true;
+      }
+      await new Promise((r) => setTimeout(r, 6000));
+    }
+    await sendMessage(chatId, 'Live browser belum menghasilkan URL. Cek log atau minta "hidupkan lagi browser live-nya".');
+    return true;
+  }
+  if (cmd === '/browserlink' || cmd === '/linklive') {
+    const url = await liveBrowserUrl(key);
+    if (!url) {
+      await sendMessage(chatId, 'Belum ada URL live browser. Kirim /livebrowser dulu.');
+      return true;
+    }
+    await sendMessage(chatId, 'Tautan live browser (token sudah ikut):\n\n' + url
+      + '\n\nPublic - simpan, jangan dibagikan.');
     return true;
   }
   if (cmd === '/browser') {

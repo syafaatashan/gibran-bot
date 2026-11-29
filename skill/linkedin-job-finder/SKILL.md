@@ -36,6 +36,11 @@ Indeed, dan Glassdoor.
 
 Gunakan `references/linkedin-search.md` untuk query, URL, dan ekstraksi kartu.
 
+Kalau user minta **live browser remote** (dia yang memegang kendali lewat URL
+publik), pakai `references/live-browser.md`: Chrome headless + CDP screencast +
+tunnel Cloudflare, lalu PUBLIKASIKAN URL lengkap (dengan token) ke chat user dan
+simpan ke `/workspace/output/live-browser/url.txt`.
+
 1. Bangun 5-10 query dari `profile.targets` (role x lokasi x industri, plus
    variasi remote dan bahasa Inggris/Indonesia).
 2. Buka tiap query lewat **browser session berprofil persisten** (lihat
