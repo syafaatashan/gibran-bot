@@ -709,6 +709,7 @@ async function handleCallbackQuery(update) {
     }
     if (data === 'gb:record') {
       const rec = await publishRecording(chatId);
+      log('tombol rekaman: ' + JSON.stringify(rec));
       if (!rec.ok) await say('Belum ada rekaman browsing untuk sesi ini (' + (rec.reason || 'kosong') + ').');
       return;
     }

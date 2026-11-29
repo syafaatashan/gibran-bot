@@ -145,13 +145,20 @@ export class LiveChat {
     const dir = this.recordingDir(key);
     try {
       await fs.promises.mkdir(dir, { recursive: true });
-      s.recorded += 1;
+      // Nomor frame dihitung dari file yang ADA di disk, bukan dari counter
+      // memori - kalau dari memori, setiap restart container menimpa frame_0001
+      // sehingga rekaman tidak pernah menumpuk.
+      const ada = this.recordingFiles(key);
+      const next = ada.length
+        ? Math.max(...ada.map((f) => parseInt(f.slice(6, 10), 10) || 0)) + 1
+        : 1;
+      s.recorded = next;
       // Ekstensi ikut format asli: PNG tidak boleh disimpan sebagai .jpg
       // (ffmpeg akan salah decode).
       const isPng = buffer.length > 3 && buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e;
       const isJpg = buffer.length > 2 && buffer[0] === 0xff && buffer[1] === 0xd8;
       const ext = isPng ? '.png' : (isJpg ? '.jpg' : '.bin');
-      const name = 'frame_' + String(s.recorded).padStart(4, '0') + ext;
+      const name = 'frame_' + String(next).padStart(4, '0') + ext;
       await fs.promises.writeFile(path.join(dir, name), buffer);
       // Buang frame paling lama supaya folder tidak tumbuh tanpa batas.
       const files = this.recordingFiles(chatId);
