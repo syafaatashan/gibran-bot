@@ -465,6 +465,12 @@ async function cloudTurn(chatId, text) {
       markDeadAccount(label);
       try { clearChatLease(key); } catch { /* abaikan */ }
       const accBaru = await ensureAccount(key);
+      // Akun tanpa agent cloud tidak bisa bikin sesi (404). Tandai mati
+      // dan minta akun berikutnya milik user yang sama.
+      if (!accBaru.agentId) {
+        markDeadAccount(accBaru.label);
+        throw new Error('akun ' + accBaru.label + ' tidak punya agent cloud');
+      }
       label = accBaru.label;
       tok = accBaru.accessToken;
       sid = await cloudCreateSession(accBaru.agentId, 'gibran-bot-' + key, accBaru.accessToken);
