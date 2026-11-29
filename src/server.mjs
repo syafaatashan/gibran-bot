@@ -16,7 +16,7 @@ import {
   sendMessage, editMessageText, sendChatAction, getMe, setWebhook, getWebhookInfo,
   sendPhoto, sendDocument, answerCallbackQuery, setMyCommands, deleteMessage,
 } from './telegram.mjs';
-import { api as cloudApi, createSession as cloudCreateSession, postMessage as cloudPost, ERR, cloud as cloudClient } from './minimax.mjs';
+import { api as cloudApi, createSession as cloudCreateSession, postMessage as cloudPost, listMessages as cloudListMessages, ERR, cloud as cloudClient } from './minimax.mjs';
 import { buildContextBundle } from './context.mjs';
 import { buildContextBrief } from './session-context.mjs';
 import { formatAnswer, chunkText } from './format.mjs';
@@ -102,6 +102,41 @@ async function startLiveBrowser(chatId, text) {
   await sendMessage(chatId, text || 'Browser live aktif di chat ini.', {
     reply_markup: { inline_keyboard: liveKeyboard(false) },
   });
+}
+
+// Giliran panjang (>5 menit) bisa stream-nya diputus gateway. Solusinya:
+// kirim pesan, lalu POLLING hasil dari riwayat sesi - bukan bergantung pada SSE.
+async function waitTurnResult(sid, token, opts = {}) {
+  const deadline = Date.now() + Number(opts.timeoutMs || 9 * 60 * 1000);
+  const since = Number(opts.since || 0);
+  const needle = String(opts.needle || '').trim().slice(0, 60);
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 8000));
+    try {
+      const raw = await cloudListMessages(sid, { limit: 8 }, token);
+      const msgs = (raw && raw.messages) || raw || [];
+      const list = Array.isArray(msgs) ? msgs : [];
+      const lastUser = list.filter((m) => m && m.role === 'user').pop();
+      const lastBot = list.filter((m) => m && m.role === 'assistant' && String(m.msg_content || '').trim()).pop();
+      if (lastBot && Number(lastBot.timestamp || 0) > since) {
+        return { text: String(lastBot.msg_content || '').trim(), delivered: true };
+      }
+      // Pesan kita belum masuk -> boleh kirim ulang.
+      if (needle && lastUser && !String(lastUser.msg_content || '').includes(needle)) {
+        return { delivered: false, timeout: false, text: '' };
+      }
+    } catch (e) {
+      // Jaringan berantakan sementara; lanjut polling.
+    }
+  }
+  return { delivered: false, timeout: true, text: '' };
+}
+
+// Error jaringan (egress putus) - harus diperlakukan lembut: giliran
+// jangan hilang begitu saja.
+function isNetworkError(e) {
+  const s = String((e && (e.message || e.cause && e.cause.message)) || e || '');
+  return /fetch failed|ECONNRESET|ETIMEDOUT|EAI_AGAIN|socket hang up|network request failed|terminated/i.test(s);
 }
 
 function liveUrlFor(chatId) {
@@ -328,6 +363,31 @@ async function cloudTurn(chatId, text) {
     reply = (out && out.text) || '';
   } catch (e) {
     const kind = e && e.kind;
+    if (!kind && isNetworkError(e)) {
+      // Koneksi ke cloud putus: coba sekali lagi, lalu menyerah dengan
+      // pesan ramah (jangan hilang begitu saja).
+      log('koneksi cloud terputus: ' + String((e && e.message) || e).slice(0, 120));
+      const tok2 = token || await tokenForLabel(label);
+      const needle = String(content || '').slice(-60);
+      // Kalau pesannya sudah sampai di cloud, tunggu balasannya (poll).
+      const got = await waitTurnResult(sid, tok2, { needle, since: Date.now() - 2000, timeoutMs: 9 * 60 * 1000 });
+      if (got && got.delivered && got.text) {
+        reply = got.text;
+        path = 'polled';
+      } else if (got && got.delivered) {
+        reply = 'Server cloud sudah menerima, tapi balasannya belum keluar. Cek lagi sebentar ya.';
+        path = 'timeout';
+      } else if (got && !got.timeout) {
+        // Pesan belum sampai -> kirim ulang sekali.
+        const out2 = await cloudPost(sid, content, { token: tok2, sender: { agent_name: await agentIdForLabel(label) } });
+        reply = (out2 && out2.text) || '';
+        path = 'retry';
+      } else {
+        reply = 'Server cloud masih bekerja. Cek lagi sebentar ya.';
+        path = 'timeout';
+      }
+      return { reply, path, label, sid, token: tok2 };
+    }
     if (kind !== ERR.OWNERSHIP && kind !== ERR.CREDIT && kind !== ERR.AUTH && kind !== ERR.SESSION_BUSY) throw e;
     log('turn gagal (' + kind + ') -> check-in / rotasi / migrasi konteks');
     let rotatedLabel = '';
@@ -455,7 +515,10 @@ async function handleCloudAgent(msg) {
     log('ERROR cloud chat ' + key + ': ' + lastError.message);
     try {
       await sendMessage(chatId, '⚠️ Gagal memproses: ' + lastError.message.slice(0, 200));
-    } catch { /* abaikan */ }
+    } catch (e) {
+      // Telegram juga tidak bisa dihubungi: jangan lempar lagi, cukup catat.
+      log('tidak bisa mengabari user: ' + String((e && e.message) || e).slice(0, 120));
+    }
   } finally {
     clearFault(key);
     if (!recorded) { try { setChatLease(key, { lastPath: path }); } catch { /* abaikan */ } }
