@@ -487,7 +487,9 @@ async function cloudTurn(chatId, text) {
         const r = await migrateChatContext(key, label, label, content, CONTEXT);
         reply = (r && r.reply) || '';
         path = 'resumed';
-        migrated = true;
+        // Rotasi akun hanya dihindari kalau pemulihan sesi memang berhasil.
+        // Kalau tidak, akun/sesi lama memang bermasalah -> putar akun.
+        migrated = !!reply;
         log('sesi tidak bisa dipakai -> sesi baru ' + r.newSessionId + ' di ' + label
           + ' (' + r.exportedCount + ' pesan, brief ' + r.briefChars + ' char)');
         try { await cloudApi('/minimax-cloud/api/v1/session/' + encodeURIComponent(sid) + '/archive', { method: 'POST', token: await tokenForLabel(label) }); } catch { /* abaikan */ }
