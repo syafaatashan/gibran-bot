@@ -945,8 +945,14 @@ const server = http.createServer((req, res) => {
         return send(res, 202, { ok: false, error: 'belum ada frame - tekan Mulai browser untuk menjalankan browser cloud' });
       }
       const buf = fs.readFileSync(file);
+      // Deteksi tipe dari magic bytes: file dari drive bisa PNG walau
+      // disimpan .jpg - kalau salah content-type, browser gagal decode.
+      let type = 'image/jpeg';
+      if (buf.length > 3 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e) type = 'image/png';
+      else if (buf.length > 2 && buf[0] === 0xff && buf[1] === 0xd8) type = 'image/jpeg';
+      else if (buf.length > 3 && buf[0] === 0x47 && buf[1] === 0x49) type = 'image/gif';
       res.writeHead(200, {
-        'content-type': 'image/jpeg',
+        'content-type': type,
         'content-length': buf.length,
         'cache-control': 'no-store',
       });

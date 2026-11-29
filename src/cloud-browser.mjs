@@ -70,7 +70,9 @@ export class FrameRelay {
     cloud,
     cache,
     pollMs = 2000,
-    idleMs = 120000,
+    // Idle 10 menit: satu tugas browser di cloud bisa berjalan belasan menit,
+    // live view harus tetap hidup selama itu.
+    idleMs = 600000,
     manualMaxMs = 600000,
     viewport = VIEWPORT,
     fetchImpl,
