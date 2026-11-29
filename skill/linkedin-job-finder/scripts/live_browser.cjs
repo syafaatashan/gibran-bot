@@ -518,6 +518,8 @@ server.on('upgrade', (req, sock, head) => {
   if (state.controller) { try { state.controller.close(); } catch (e) {} }
   state.controller = conn;
   conn.sendText(JSON.stringify({ type: 'info', url: state.url, tabs: state.tabs }));
+  // Kirim frame terakhir seketika, supaya panel tidak hitam saat halaman diam.
+  if (state.frame) conn.sendBinary(state.frame);
 });
 
 // --- Start ----------------------------------------------------------------
@@ -547,6 +549,22 @@ async function main() {
       state.controller.sendText(JSON.stringify({ type: 'info', url: state.url, tabs: state.tabs }));
     }
   }, 2000);
+  // Screencast hanya mengirim frame saat halaman BERUBAH. Kalau user baru
+  // membuka panel, halaman yang diam tidak terkirim - panel jadi hitam.
+  // Jadi: kalau frame sudah basi, ambil screenshot baru via CDP.
+  setInterval(async () => {
+    if (!cdp || !state.controller) return;
+    if (Date.now() - state.frameAt < 1500) return;
+    try {
+      const shot = await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 60 });
+      if (!shot || !shot.data) return;
+      state.frame = Buffer.from(shot.data, 'base64');
+      state.frameAt = Date.now();
+      state.frames++;
+      saveFrameFile(state.frame);
+      state.controller.sendBinary(state.frame);
+    } catch (e) { /* abaikan */ }
+  }, 1500);
 }
 
 main();
