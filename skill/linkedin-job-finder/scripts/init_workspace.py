@@ -66,6 +66,13 @@ Ini sumber tunggal untuk semua materi lamaran. Jangan mengarang pengalaman.
 [belum diisi]
 """
 
+FRAME_STATUS_PLACEHOLDER = {
+    "goal": "",
+    "url": "",
+    "step": "",
+    "caption": "",
+}
+
 PORTFOLIO_PLACEHOLDER = """# Portfolio dan Tautan
 
 [belum diisi] Satu tautan per baris.
@@ -252,6 +259,14 @@ def main(argv=None):
         write_text(portfolio_path, PORTFOLIO_PLACEHOLDER)
         portfolio_created = True
 
+    frame_path = os.path.join(data_dir, "frame_status.json")
+    frame_created = False
+    if not os.path.exists(frame_path):
+        with open(frame_path, "w", encoding="utf-8", newline="\n") as handle:
+            json.dump(FRAME_STATUS_PLACEHOLDER, handle, ensure_ascii=False, indent=2)
+            handle.write("\n")
+        frame_created = True
+
     print("Workspace LinkedIn Job Finder siap:")
     print("  root         : " + root)
     for folder in FOLDERS:
@@ -268,6 +283,11 @@ def main(argv=None):
         "  portfolio    : "
         + portfolio_path
         + (" (dibuat)" if portfolio_created else " (sudah ada)")
+    )
+    print(
+        "  frame_status : "
+        + frame_path
+        + (" (dibuat)" if frame_created else " (sudah ada)")
     )
     print(
         "  apply_mode   : "

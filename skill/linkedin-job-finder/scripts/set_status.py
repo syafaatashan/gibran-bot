@@ -3,6 +3,8 @@
 
 Alur:
 - Cari baris di Data/jobs.csv dengan company + role sama (case-insensitive).
+- Kalau satu company+role punya beberapa posting, pakai --url agar hanya baris
+  lowongan yang dimaksud yang berubah status.
 - Ubah status (hanya status yang sah) dan catat channel, notes, applied_at.
 - Sinkronkan Data/applications.csv: tambah atau perbaris baris dengan
   company, role, url, status, prepared_at, submitted_at, channel, result, notes.
@@ -36,6 +38,15 @@ STATUS_VALUES = (
 )
 
 CHANNELS = ("linkedin", "email", "site")
+
+# Isian kolom result sesuai Data/applications.csv (dipakai saat masih kosong).
+RESULT_BY_STATUS = {
+    "prepared": "prepared",
+    "applied": "submitted",
+    "interview": "interview",
+    "rejected": "rejected",
+    "skipped": "skipped",
+}
 
 
 def norm(value):
@@ -98,6 +109,10 @@ def sync_application(app_rows, job_row, status, channel, notes, now, applied_at)
         target["prepared_at"] = now
 
     target["status"] = status
+    if not str(target.get("result") or "").strip():
+        result_word = RESULT_BY_STATUS.get(status, "")
+        if result_word:
+            target["result"] = result_word
     if channel:
         target["channel"] = channel
     elif not str(target.get("channel") or "").strip():
@@ -127,6 +142,11 @@ def build_parser():
     parser.add_argument("root", help="Folder root milik user")
     parser.add_argument("--company", required=True, help="Nama perusahaan")
     parser.add_argument("--role", required=True, help="Judul posisi")
+    parser.add_argument(
+        "--url",
+        default=None,
+        help="URL lowongan (opsional). Pakai bila satu company+role punya beberapa posting",
+    )
     parser.add_argument(
         "--status",
         required=True,
@@ -174,6 +194,8 @@ def main(argv=None):
         if norm(row.get("company")) == norm(args.company)
         and norm(row.get("role")) == norm(args.role)
     ]
+    if args.url:
+        matches = [row for row in matches if norm(row.get("url")) == norm(args.url)]
     if not matches:
         print(
             "Lowongan tidak ditemukan: " + args.company + " - " + args.role,
@@ -209,6 +231,7 @@ def main(argv=None):
         "channel": args.channel or matches[0].get("channel", ""),
         "applied_at": matches[0].get("applied_at", ""),
         "ids": [row.get("id", "") for row in matches],
+        "urls": [row.get("url", "") for row in matches],
     }
     print(json.dumps(result, ensure_ascii=False))
     return 0

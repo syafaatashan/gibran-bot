@@ -92,6 +92,15 @@ def main():
             resume_text = handle.read()
         check("belum diisi" in resume_text, "Master/resume.md ditandai belum diisi")
 
+        frame_path = os.path.join(root, "Data", "frame_status.json")
+        check(os.path.exists(frame_path), "Data/frame_status.json dibuat")
+        with open(frame_path, "r", encoding="utf-8") as handle:
+            frame = json.load(handle)
+        check(
+            set(frame.keys()) == {"goal", "url", "step", "caption"},
+            "frame_status.json memuat goal, url, step, caption",
+        )
+
         for path in (jobs_path, applications_path, profile_path):
             with open(path, "rb") as handle:
                 data = handle.read()

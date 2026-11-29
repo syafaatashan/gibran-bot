@@ -76,6 +76,7 @@ def main():
         check(len(apps) == 1, "satu baris applications.csv dibuat")
         check(apps[0].get("status") == "applied", "status applications.csv = applied")
         check(bool(apps[0].get("submitted_at")), "submitted_at terisi saat applied")
+        check(apps[0].get("result") == "submitted", "result terisi saat applied")
         check(bool(apps[0].get("prepared_at")), "prepared_at terisi")
         check(apps[0].get("company") == "PT Contoh", "company tersalin apa adanya")
         check(apps[0].get("url") == "https://www.linkedin.com/jobs/view/111", "url tersalin")
@@ -97,6 +98,30 @@ def main():
         check(rejected.returncode == 0, "exit code 0 saat set status rejected")
         apps = read_rows(os.path.join(root, "Data", "applications.csv"))
         check(apps[0].get("channel") == "email", "channel dapat diperbarui")
+
+        run(UPSERT, [root, "--json", json.dumps({
+            "company": "PT Contoh",
+            "role": "Data Analyst",
+            "url": "https://www.linkedin.com/jobs/view/222",
+        })])
+        picked = run(SET_STATUS, [
+            root, "--company", "PT Contoh", "--role", "Data Analyst",
+            "--status", "prepared",
+            "--url", "https://www.linkedin.com/jobs/view/222",
+        ])
+        check(picked.returncode == 0, "exit code 0 saat set status dengan --url")
+        payload_picked = json.loads(picked.stdout.strip().splitlines()[-1])
+        check(payload_picked.get("updated") == 1, "--url hanya mengubah satu baris")
+        jobs = read_rows(os.path.join(root, "Data", "jobs.csv"))
+        by_url = {row.get("url"): row.get("status") for row in jobs}
+        check(
+            by_url.get("https://www.linkedin.com/jobs/view/222") == "prepared",
+            "posting yang dipilih berubah status",
+        )
+        check(
+            by_url.get("https://www.linkedin.com/jobs/view/111") == "rejected",
+            "posting lain tidak ikut berubah status",
+        )
 
         unknown = run(SET_STATUS, [
             root, "--company", "PT Tidak Ada", "--role", "Data Analyst", "--status", "applied",

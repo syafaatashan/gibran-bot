@@ -65,8 +65,8 @@ def main():
         stdout = result.stdout
         check("Ringkasan Harian Lowongan" in stdout, "judul ringkasan muncul di stdout")
         check("Total lowongan dilacak: 3" in stdout, "total lowongan benar di stdout")
-        check("- shortlisted: 1" in stdout, "hitung shortlisted benar")
-        check("- applied: 1" in stdout, "hitung applied benar")
+        check("shortlisted: 1" in stdout, "hitung shortlisted benar")
+        check("applied: 1" in stdout, "hitung applied benar")
 
         summary_path = os.path.join(root, "Summaries", "daily_" + target_date + ".md")
         check(os.path.exists(summary_path), "berkas Summaries/daily_<date>.md dibuat")
@@ -74,6 +74,7 @@ def main():
             content = handle.read()
         lines = content.rstrip("\n").split("\n")
         check(len(lines) <= 40, "ringkasan maksimal 40 baris (aktual " + str(len(lines)) + ")")
+        check(len(lines) <= 20, "ringkasan ringkas untuk chat (aktual " + str(len(lines)) + " baris)")
         check("PT Tinggi" in content, "lowongan dengan skor tertinggi masuk daftar")
         check(target_date in content, "tanggal ringkasan tercetak")
 

@@ -34,16 +34,6 @@ STATUS_ORDER = (
     "found", "shortlisted", "prepared", "applied", "interview", "rejected", "skipped",
 )
 
-STATUS_LABEL = {
-    "found": "ditemukan",
-    "shortlisted": "shortlisted",
-    "prepared": "prepared",
-    "applied": "applied",
-    "interview": "interview",
-    "rejected": "rejected",
-    "skipped": "skipped",
-}
-
 MAX_LINES = 40
 
 
@@ -154,8 +144,17 @@ def main(argv=None):
     lines.append("# Ringkasan Harian Lowongan - " + target_date)
     lines.append("")
     lines.append("Total lowongan dilacak: " + str(total_tracked))
-    for status in STATUS_ORDER:
-        lines.append("- " + STATUS_LABEL[status] + ": " + str(counts[status]))
+    lines.append(
+        "- ditemukan: " + str(counts["found"])
+        + " | shortlisted: " + str(counts["shortlisted"])
+        + " | prepared: " + str(counts["prepared"])
+    )
+    lines.append(
+        "- applied: " + str(counts["applied"])
+        + " | interview: " + str(counts["interview"])
+        + " | rejected: " + str(counts["rejected"])
+        + " | skipped: " + str(counts["skipped"])
+    )
     lines.append("")
     lines.append(
         "Lamaran dikirim hari ini: "
@@ -163,7 +162,7 @@ def main(argv=None):
         + " | total terkirim: "
         + str(submitted_total)
     )
-    lines.append("Lowongan baru ditemukan hari ini: " + str(found_today))
+    lines.append("Lowongan baru hari ini: " + str(found_today))
     lines.append("")
     lines.append("## " + str(top_n) + " Lowongan Teratas")
     if not top_rows:
@@ -188,7 +187,7 @@ def main(argv=None):
             + " - " + url
         )
     lines.append("")
-    lines.append("Sumber data: Data/jobs.csv dan Data/applications.csv")
+    lines.append("Sumber: Data/jobs.csv dan Data/applications.csv")
 
     text = "\n".join(lines)
     if len(lines) > MAX_LINES:

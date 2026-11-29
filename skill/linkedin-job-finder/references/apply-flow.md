@@ -129,6 +129,14 @@ python scripts/set_status.py <root> --company "PT Contoh" --role "Data Analyst" 
   --status applied --channel linkedin --notes "Easy Apply, receipt tersimpan"
 ~~~
 
+Kalau satu perusahaan punya beberapa posting dengan posisi yang sama, tambahkan
+--url agar hanya posting yang benar-benar dilamar yang berubah status:
+
+~~~text
+python scripts/set_status.py <root> --company "PT Contoh" --role "Data Analyst" \
+  --url "https://www.linkedin.com/jobs/view/111" --status applied --channel linkedin
+~~~
+
 Status lain yang dipakai:
 - prepared: materi lamaran sudah dibuat, belum dikirim.
 - interview: perusahaan memberi jadwal interview.
