@@ -18,13 +18,16 @@ Skrip `live_browser.cjs` (salin dari bagian 3 ke `/workspace/live_browser.cjs`):
 
 ## Bagian 2 - langkah di sandbox
 
+PENTING: jalankan semua proses dengan `setsid nohup ... &` supaya **tetap hidup
+setelah giliran selesai** (proses yang cuma `&` bisa ikut mati).
+
 ### 2.1 Chrome headless dengan remote debugging + profil persisten
 
 ```bash
 mkdir -p /workspace/output/browser_profile
-chromium-headless --headless=new --no-sandbox --disable-gpu --hide-scrollbars \
+setsid nohup chromium-headless --headless=new --no-sandbox --disable-gpu --hide-scrollbars \
   --remote-debugging-port=9222 --window-size=1280,800 \
-  --user-data-dir=/workspace/output/browser_profile about:blank &
+  --user-data-dir=/workspace/output/browser_profile about:blank > /tmp/chrome.log 2>&1 &
 sleep 3
 curl -s http://127.0.0.1:9222/json/version | head -c 200
 ```
@@ -38,7 +41,7 @@ if [ ! -x /tmp/cloudflared ]; then
   curl -fsSL -o /tmp/cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
   chmod +x /tmp/cloudflared
 fi
-/tmp/cloudflared tunnel --url http://127.0.0.1:7801 --no-autoupdate > /tmp/cf.log 2>&1 &
+setsid nohup /tmp/cloudflared tunnel --url http://127.0.0.1:7801 --no-autoupdate > /tmp/cf.log 2>&1 &
 sleep 12
 grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' /tmp/cf.log | head -1
 ```
@@ -52,11 +55,11 @@ cat > /workspace/live_browser.cjs <<'CJS'
 (sumber ada di bagian 3 - salin dari sana)
 CJS
 mkdir -p /workspace/output/live-browser
-node /workspace/live_browser.cjs --cdp http://127.0.0.1:9222 --port 7801 \
-  --token "$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')" \
-  --out /workspace/output/live-browser --url https://www.linkedin.com/feed/ &
+TOKEN="$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+setsid nohup node /workspace/live_browser.cjs --cdp http://127.0.0.1:9222 --port 7801 \
+  --token "$TOKEN" --out /workspace/output/live-browser --url https://www.linkedin.com/feed/ \
+  > /tmp/live_browser.log 2>&1 &
 sleep 4
-TOKEN="$(grep -o 'TOKEN=[0-9a-f]*' /tmp/live_browser.log | head -1 | cut -d= -f2)"
 PUBLIC="$(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' /tmp/cf.log | head -1)"
 echo "$PUBLIC/?t=$TOKEN" > /workspace/output/live-browser/url.txt
 cat /workspace/output/live-browser/url.txt
