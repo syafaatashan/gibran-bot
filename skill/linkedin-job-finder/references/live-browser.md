@@ -26,13 +26,22 @@ setelah giliran selesai** (proses yang cuma `&` bisa ikut mati).
 ```bash
 mkdir -p /workspace/output/browser_profile
 setsid nohup chromium-headless --headless=new --no-sandbox --disable-gpu --hide-scrollbars \
-  --remote-debugging-port=9222 --window-size=1280,800 \
+  --disable-blink-features=AutomationControlled --disable-dev-shm-usage \
+  --user-agent="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36" \
+  --lang=id-ID --window-size=1280,800 \
+  --remote-debugging-port=9222 \
   --user-data-dir=/workspace/output/browser_profile about:blank > /tmp/chrome.log 2>&1 &
 sleep 3
 curl -s http://127.0.0.1:9222/json/version | head -c 200
 ```
 
 Profil WAJIB per user (path di atas) supaya login tidak hilang tiap giliran.
+
+PENTING: `--disable-blink-features=AutomationControlled` + `--user-agent` normal +
+`--lang` dipakai supaya situs anti-bot (LinkedIn/Cloudflare) tidak langsung
+menolak browser headless. Kalau challenge tetap muncul, JANGAN memaksa:Continue
+laporkan ke user (dia bisa solving lewat panel live) dan pindah ke sumber lowongan
+lain.
 
 ### 2.2 tunnel publik (Cloudflare quick tunnel)
 
