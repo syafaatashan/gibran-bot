@@ -11,7 +11,8 @@ import { log } from './log.mjs';
 import { AccountPool } from './lib/account-pool.mjs';
 import { MiniMaxCloud, ERR } from './lib/minimax-client.mjs';
 import { SessionMigrator } from './lib/session-migrator.mjs';
-import { getProfile, assignStickyAccount, releaseAccount, isAccountUsableBy, saveProfile } from './users.mjs';
+import { getProfile, assignStickyAccount, releaseAccount, isAccountUsableBy } from './users.mjs';
+import { saveProfile } from './user-store.mjs';
 
 const CHAIN_FILE = path.join(CFG.dataDir, 'accounts.json');
 const SEED_FILE = CFG.accountsSeedFile;

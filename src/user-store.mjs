@@ -28,6 +28,12 @@ export const PROFILE_DEFAULTS = Object.freeze({
   manual: false,
   reservedAccounts: [],
   viewToken: '',
+  savedItems: [],
+  ideas: [],
+  feedOrder: [],
+  tasks: [],
+  nodes: [],
+  outbox: [],
 });
 
 function clone(v) {
@@ -68,6 +74,11 @@ function normalizeProfile(chatId, raw) {
     ));
   }
   if (typeof j.viewToken === 'string') out.viewToken = j.viewToken;
+  // Koleksi per user (feed, saved, ide, task, node, outbox) harus tetap di
+  // top-level - kalau tidak, normalizeProfile membuangnya.
+  for (const f of ['savedItems', 'ideas', 'feedOrder', 'tasks', 'nodes', 'outbox']) {
+    if (Array.isArray(j[f])) out[f] = clone(j[f]);
+  }
   return out;
 }
 
