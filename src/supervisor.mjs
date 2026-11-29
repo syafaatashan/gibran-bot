@@ -11,7 +11,7 @@ import { log } from './log.mjs';
 import { AccountPool } from './lib/account-pool.mjs';
 import { MiniMaxCloud, ERR } from './lib/minimax-client.mjs';
 import { SessionMigrator } from './lib/session-migrator.mjs';
-import { getProfile, assignStickyAccount, releaseAccount, isAccountUsableBy } from './users.mjs';
+import { getProfile, assignStickyAccount, releaseAccount, isAccountUsableBy, saveProfile } from './users.mjs';
 
 const CHAIN_FILE = path.join(CFG.dataDir, 'accounts.json');
 const SEED_FILE = CFG.accountsSeedFile;
@@ -96,6 +96,8 @@ export function adoptAccount(label, chatId) {
   if (!owner) {
     acc.owner = key;
     pool.persist();
+    // Profil user ikut menunjuk akun ini, jadi accountLabel dan owner sinkron.
+    try { saveProfile(key, { accountLabel: l }); } catch { /* abaikan */ }
     return { ok: true, adopted: true };
   }
   if (owner === key) return { ok: true, adopted: true, owner };
