@@ -109,8 +109,8 @@ export async function sendChatAction(chatId, action) {
 }
 
 // kirim foto: URL (Telegram yang mengunduh) atau Buffer (multipart upload)
-export async function sendPhoto(chatId, source, caption) {
-  const fields = { chat_id: chatId };
+export async function sendPhoto(chatId, source, caption, extra) {
+  const fields = Object.assign({ chat_id: chatId }, extra || {});
   const cap = capCaption(caption);
   if (cap) fields.caption = cap;
   if (typeof source === 'string' && source) {
@@ -174,6 +174,16 @@ export async function sendDocument(chatId, source, filename, caption) {
 }
 
 // jawab tombol inline
+// Hapus pesan bot sendiri (dipakai untuk menyingkirkan frame live yang lama).
+export async function deleteMessage(chatId, messageId) {
+  try {
+    await call('deleteMessage', { chat_id: chatId, message_id: messageId });
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
 export async function answerCallbackQuery(callbackId, text, extra) {
   const body = Object.assign({ callback_query_id: callbackId, show_alert: false }, extra || {});
   if (text) body.text = String(text).slice(0, 200);

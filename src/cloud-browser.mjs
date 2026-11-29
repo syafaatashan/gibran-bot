@@ -144,7 +144,19 @@ export class FrameRelay {
     if (idle > this.idleMs) {
       this.stop(key);
       this.log('relay frame idle untuk chat ' + key + ' -> polling dihentikan');
+      return;
     }
+    // Polling BERJALAN: tanpa ini frame hanya diambil SEKALI saat start,
+    // jadi live view tidak pernah bergerak.
+    this.pollOnce(key).then((r) => {
+      if (!r || !r.ok) return;
+      if (r.newStatus && typeof this.onStatus === 'function') {
+        this.onStatus(key, r.status).catch(() => {});
+      }
+      if (r.newFrame && typeof this.onFrame === 'function') {
+        this.onFrame(key, r.frame, r.status).catch(() => {});
+      }
+    }).catch(() => {});
   }
 
   // Daftar node drive yang sudah dinormalisasi (nama, cdnUrl, updatedAt).

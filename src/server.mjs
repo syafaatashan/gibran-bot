@@ -14,7 +14,7 @@ import {
 import { runExec } from './mcode.mjs';
 import {
   sendMessage, editMessageText, sendChatAction, getMe, setWebhook, getWebhookInfo,
-  sendPhoto, sendDocument, answerCallbackQuery, setMyCommands,
+  sendPhoto, sendDocument, answerCallbackQuery, setMyCommands, deleteMessage,
 } from './telegram.mjs';
 import { api as cloudApi, createSession as cloudCreateSession, postMessage as cloudPost, ERR, cloud as cloudClient } from './minimax.mjs';
 import { buildContextBundle } from './context.mjs';
@@ -37,6 +37,7 @@ import { listProfiles, loadProfile } from './user-store.mjs';
 import { buildSearchPlan } from './linkedin/search.mjs';
 import { buildApplyPlan, buildApplyMessage, shouldStop } from './linkedin/apply.mjs';
 import * as orch from './orchestrator.mjs';
+import { LiveChat, liveKeyboard } from './browser-live.mjs';
 
 const CONTEXT = buildContextBundle();
 const busy = new Map();
@@ -45,6 +46,23 @@ const lastError = { message: '', at: 0 };
 // --- Permukaan baru: tombol, berkas, live view browser ----------------------
 const frameCache = new FrameCache({ dir: path.join(CFG.dataDir, 'frames') });
 const frameRelay = new FrameRelay({ cloud: cloudClient, cache: frameCache });
+
+// Live browser DI DALAM chat Telegram: frame dikirim sebagai foto + tombol kontrol.
+const liveChat = new LiveChat({
+  sendPhoto: (chatId, buf, caption, extra) => sendPhoto(chatId, buf, caption, extra),
+  sendMessage: (chatId, text) => sendMessage(chatId, text),
+  deleteMessage: (chatId, messageId) => deleteMessage(chatId, messageId),
+});
+
+// Frame baru dari drive -> langsung masuk chat sebagai foto.
+frameRelay.onFrame = async (chatId, frame, meta) => {
+  try {
+    const r = await liveChat.onFrame(chatId, frame, meta);
+    if (r && r.ok) log('frame live dikirim ke chat ' + chatId);
+  } catch (e) {
+    log('gagal kirim frame live: ' + String((e && e.message) || e).slice(0, 120));
+  }
+};
 
 // Token live view per user: tautannya hanya dikirim ke chat user itu.
 function viewTokenFor(chatId) {
@@ -69,6 +87,21 @@ function chatByToken(token) {
     } catch { /* abaikan */ }
   }
   return null;
+}
+
+// Nyalakan live browser DI DALAM chat: relay frame + tombol kontrol.
+async function startLiveBrowser(chatId, text) {
+  const key = String(chatId);
+  try {
+    const lease = leaseForChat(key);
+    const label = (lease && lease.label) || (currentAccount() || {}).label;
+    if (label) await frameRelay.start(key, await tokenForLabel(label));
+  } catch (e) {
+    log('relay live gagal dinyalakan: ' + String((e && e.message) || e).slice(0, 120));
+  }
+  await sendMessage(chatId, text || 'Browser live aktif di chat ini.', {
+    reply_markup: { inline_keyboard: liveKeyboard(false) },
+  });
 }
 
 function liveUrlFor(chatId) {
@@ -404,6 +437,13 @@ async function handleCloudAgent(msg) {
   let path = 'direct';
   let recorded = false;
   try {
+    // Kalau user tekan "Ketik" di live browser, pesan ini = teks untuk diketik.
+    if (liveChat.takeTypedText(chatId)) {
+      const r = await relayInstruction(chatId, { type: 'type', text });
+      await sendMessage(chatId, r.ok ? ('Ketik di browser: ' + (r.reply || 'selesai')) : ('Gagal mengetik: ' + (r.error || '')));
+      recorded = true;
+      return;
+    }
     const r = await deliverTurn(chatId, text);
     path = r.path;
     recorded = true;
@@ -474,9 +514,7 @@ async function handleCommand(msg) {
     return true;
   }
   if (cmd === '/browser') {
-    await sendMessage(chatId,
-      'Live view browser:\n' + liveUrlFor(key) + '\n\nBuka tautannya untuk melihat browser yang saya jalankan. Di halaman itu ada tombol Ambil alih, Kembali ke bot, Back, dan Reload.',
-      { reply_markup: toInlineKeyboard(BROWSER_MENU) });
+    await startLiveBrowser(chatId, 'Browser live aktif di chat ini.');
     return true;
   }
   if (cmd === '/mode') {
@@ -531,7 +569,7 @@ async function handleCallbackQuery(update) {
     return;
   }
   if (data === CB_BROWSER) {
-    await say('Live view browser:\n' + liveUrlFor(key) + '\n\nBuka untuk melihat dan mengambil alih browser yang saya jalankan.', BROWSER_MENU);
+    await startLiveBrowser(chatId, 'Browser live aktif di chat ini. Frame akan muncul sebagai foto di sini.');
     return;
   }
   if (data === CB_REMOTE) {
@@ -539,13 +577,19 @@ async function handleCallbackQuery(update) {
     return;
   }
   if (data === CB_BROWSER_START) {
-    await say('Menyalakan browser cloud. Frame akan muncul di live view dalam beberapa detik.');
-    try {
-      const lease = leaseForChat(key);
-      const label = (lease && lease.label) || (currentAccount() || {}).label;
-      if (label) await frameRelay.start(key, await tokenForLabel(label));
-    } catch { /* abaikan */ }
+    await startLiveBrowser(chatId, 'Menyalakan browser cloud. Frame akan muncul sebagai foto di chat ini.');
     await deliverTurn(chatId, PROMPT_BROWSER_START);
+    return;
+  }
+  // Tombol kontrol live browser (prefix gb:) - bekerja langsung di chat.
+  if (data.startsWith('gb:')) {
+    const act = await liveChat.onAction(chatId, data);
+    if (act.kind === 'instruction' && act.action) {
+      const r = await relayInstruction(chatId, act.action);
+      if (!r.ok) await say('Gagal: ' + (r.error || 'tidak bisa menjalankan aksi itu'));
+      return;
+    }
+    if (act.message) await say(act.message);
     return;
   }
   if (data === CB_TAKEOVER) {
