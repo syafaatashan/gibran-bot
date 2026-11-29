@@ -61,10 +61,13 @@ try {
   });
 
   await uji('akun milik user dipakai ulang, bukan dialokasikan ulang', async () => {
-    const pool = { accounts: [
-      { label: 'Z1', owner: '111' },
-      { label: 'Z2' },
-    ] };
+    const pool = {
+      agentIdFor: async () => 'agent-uji',
+      accounts: [
+        { label: 'Z1', owner: '111' },
+        { label: 'Z2' },
+      ],
+    };
     setPool(pool);
     const got = await assignStickyAccount('111', { pool, reserveFrom: 1000 });
     assert.equal(got.label, 'Z1', 'harus memakai kembali akun milik sendiri');
@@ -74,10 +77,13 @@ try {
   });
 
   await uji('akun milik user lain tidak pernah diambil saat cari akun baru', async () => {
-    const pool = { accounts: [
-      { label: 'W1', owner: '222' },
-      { label: 'W2' },
-    ] };
+    const pool = {
+      agentIdFor: async () => 'agent-uji',
+      accounts: [
+        { label: 'W1', owner: '222' },
+        { label: 'W2' },
+      ],
+    };
     setPool(pool);
     const got = await assignStickyAccount('111', { pool, reserveFrom: 1000 });
     assert.equal(got.label, 'W2', 'harus lewat akun milik user lain');
@@ -85,10 +91,13 @@ try {
   });
 
   await uji('akun yang gagal dipakai dilepas, user dapat akun lain', async () => {
-    const pool = { accounts: [
-      { label: 'V1', owner: '111' },
-      { label: 'V2' },
-    ] };
+    const pool = {
+      agentIdFor: async () => 'agent-uji',
+      accounts: [
+        { label: 'V1', owner: '111' },
+        { label: 'V2' },
+      ],
+    };
     setPool(pool);
     // Akun V1 dipakai lalu mati (mis. refresh token habis): tandai mati
     // lalu lepas kepemilikannya, seperti yang dilakukan supervisor.
