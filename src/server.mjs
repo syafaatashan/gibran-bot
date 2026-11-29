@@ -691,10 +691,37 @@ const HELP_TEXT = [
   'Perintah: /help /resume /scan /apply /dream /summary /status /feed /saved /ideas /task /browser /mode /stop',
 ].join('\n');
 
-const PROMPT_SCAN = 'Cari lowongan baru sesuai preferensi saya. Ikuti protokol frame browser: tulis frame_latest.png dan frame_status.json setiap langkah penting, simpan hasil ke /workspace/output/Job_Listings.csv, lalu ringkas temuan dalam pesan pendek.';
+const PROMPT_SCAN = 'Cari lowongan baru sesuai preferensi saya. WAJIB pakai browser session berprofil persisten dari skill (references/browser-session.md + scripts/browser_session.py, profil /workspace/output/browser_profile) supaya login LinkedIn tidak hilang tiap giliran. Ikuti protokol frame browser: tulis frame_latest.png dan frame_status.json setiap langkah penting, simpan hasil ke /workspace/output/Job_Listings.csv, lalu ringkas temuan dalam pesan pendek.';
 const PROMPT_CV = 'Lengkapi CV master saya. Tanya satu data per giliran, jangan menggila.';
 const PROMPT_APPLY = 'Siapkan bahan lamaran untuk lowongan yang saya pilih: resume_tailored.md, cover_letter.md, followup_email.md, isi formulir di browser, tampilkan ringkasan plus screenshot, dan tunggu persetujuan saya sebelum submit.';
-const PROMPT_BROWSER_START = 'Buka browser sekarang (Chromium/Playwright di sandboxmu).Ambil screenshot viewport SETIAP langkah penting (minimal 5 frame: halaman awal, hasil pencarian, tiap lowongan yang dibuka, form jika ada), dan tiap kali tulis ulang frame_status.json (goal, url, step, caption) plus frame_latest.png ke /workspace/output. Frame-fre itu diputar ulang sebagai rekaman video di chat user. Setelah selesai, jelaskan singkat apa yang terlihat.';
+const PROMPT_BROWSER_START = 'Buka browser sekarang (Chromium/Playwright di sandboxmu) WAJIB lewat browser session berprofil persisten dari skill (references/browser-session.md + scripts/browser_session.py, profil /workspace/output/browser_profile). Ambil screenshot viewport SETIAP langkah penting (minimal 5 frame: halaman awal, hasil pencarian, tiap lowongan yang dibuka, form jika ada), dan tiap kali tulis ulang frame_status.json (goal, url, step, caption) plus frame_latest.png ke /workspace/output. Frame-fre itu diputar ulang sebagai rekaman video di chat user. Setelah selesai, jelaskan singkat apa yang terlihat.';
+
+// Brief browser (sumber script browser_session.py) dikirim on-demand di
+// giliran browser, supaya agen tetap punya sumbernya walau sesinya sudah
+// lama (konteks skill hanya terkirim di giliran pertama).
+let browserBriefCache = null;
+function browserBrief() {
+  if (browserBriefCache !== null) return browserBriefCache;
+  try {
+    const p = path.join(CFG.skillDir, 'references', 'browser-session.md');
+    browserBriefCache = fs.readFileSync(p, 'utf8');
+  } catch {
+    browserBriefCache = '';
+  }
+  return browserBriefCache;
+}
+
+function scanPrompt() {
+  return PROMPT_SCAN + (browserBrief() ? '\n\n' + browserBrief() : '');
+}
+
+function applyPrompt() {
+  return PROMPT_APPLY + (browserBrief() ? '\n\n' + browserBrief() : '');
+}
+
+function browserStartPrompt() {
+  return PROMPT_BROWSER_START + (browserBrief() ? '\n\n' + browserBrief() : '');
+}
 
 async function handleCommand(msg) {
   const chatId = msg.chat && msg.chat.id;
@@ -715,7 +742,15 @@ async function handleCommand(msg) {
     return true;
   }
   if (cmd === '/browser') {
-    await startLiveBrowser(chatId, 'Browser live aktif di chat ini.');
+    const target = rest.trim();
+    await startLiveBrowser(chatId, target
+      ? ('Browser live dibuka untuk ' + target + '.')
+      : 'Browser live aktif di chat ini.');
+    // Kalau ada URL, jalankan giliran browsing dengan brief profil persisten.
+    if (/^https?:\/\//i.test(target)) {
+      await deliverTurn(chatId, browserStartPrompt() + '\n\nURL target: ' + target
+        + '\nGunakan profil persisten /workspace/output/browser_profile.');
+    }
     return true;
   }
   if (cmd === '/feed' || cmd === '/lowongan') {
@@ -904,8 +939,8 @@ async function handleCommand(msg) {
   }
   const prompts = {
     '/resume': PROMPT_CV,
-    '/scan': PROMPT_SCAN,
-    '/apply': PROMPT_APPLY,
+    '/scan': scanPrompt(),
+    '/apply': applyPrompt(),
     '/dream': 'Kelola dream companies saya: careers page, kontak, berita tiga bulan terakhir, arah perusahaan.',
     '/summary': 'Beri ringkasan progres pencarian kerja saya dan simpan ringkasannya.',
     '/status': 'Beri ringkasan status: lowongan aktif, yang sudah dilamar, dan langkah berikutnya.',
@@ -947,7 +982,7 @@ async function handleCallbackQuery(update) {
   }
   if (data === CB_BROWSER_START) {
     await startLiveBrowser(chatId, 'Menyalakan browser cloud. Frame akan muncul sebagai foto di chat ini.');
-    await deliverTurn(chatId, PROMPT_BROWSER_START);
+    await deliverTurn(chatId, browserStartPrompt());
     return;
   }
   // Tombol kontrol live browser (prefix gb:) - bekerja langsung di chat.
@@ -955,7 +990,7 @@ async function handleCallbackQuery(update) {
     if (data === 'gb:start') {
       await say('Menyalakan browser cloud. Frame akan masuk ke chat ini.');
       await startLiveBrowser(chatId, 'Browser cloud dijalankan.');
-      await deliverTurn(chatId, PROMPT_BROWSER_START);
+      await deliverTurn(chatId, browserStartPrompt());
       return;
     }
     if (data === 'gb:record') {
@@ -999,9 +1034,9 @@ async function handleCallbackQuery(update) {
   }
   const actions = {
     [CB_FEED]: null,
-    [CB_SCAN]: PROMPT_SCAN,
+    [CB_SCAN]: scanPrompt(),
     [CB_CV]: PROMPT_CV,
-    [CB_APPLY]: PROMPT_APPLY,
+    [CB_APPLY]: applyPrompt(),
     [CB_STATUS]: 'Beri ringkasan status: lowongan aktif, yang sudah dilamar, dan langkah berikutnya.',
   };
   if (data === CB_FEED) {
@@ -1472,7 +1507,7 @@ const server = http.createServer((req, res) => {
             const label = (lease && lease.label) || (currentAccount() || {}).label;
             if (label) await frameRelay.start(chatId, await tokenForLabel(label));
           } catch { /* abaikan */ }
-          deliverTurn(chatId, PROMPT_BROWSER_START).catch(() => {});
+          deliverTurn(chatId, browserStartPrompt()).catch(() => {});
           return send(res, 200, { ok: true, started: true });
         }
         const action = {

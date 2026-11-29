@@ -34,7 +34,7 @@ export function buildContextBundle() {
   const persona = read(CFG.personaFile);
   if (persona) parts.push('## Persona dan gaya bicara\n\n' + persona);
 
-  const files = collectMarkdown(CFG.skillDir, '');
+  const files = collectMarkdown(CFG.skillDir, '').filter((a) => a[0] !== 'references/browser-session.md');
   files.sort((a, b) => {
     if (a[0] === 'SKILL.md') return -1;
     if (b[0] === 'SKILL.md') return 1;

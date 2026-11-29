@@ -27,6 +27,10 @@ Indeed, dan Glassdoor.
    pengalaman, pendidikan, skill, portofolio). Jangan lanjut ke SCAN sebelum CV ada.
 5. Isi `Data/profile.json`: target role/industri/lokasi, remote_ok, hybrid_ok,
    min_salary, `apply_mode` (confirm|auto, default confirm), `daily_cap` (default 5).
+6. Siapkan browser session berprofil persisten sebelum SCAN: tulis sumber
+   `browser_session.py` ke workspace lalu jalankan sekali dengan
+   `--steps "open:https://www.linkedin.com/feed/;wait:3000;cookies;shot"`.
+  Profil ini yang menyimpan login user - jangan pernah menghapus foldernya.
 
 ## 2. SCAN (cari lowongan)
 
@@ -34,9 +38,12 @@ Gunakan `references/linkedin-search.md` untuk query, URL, dan ekstraksi kartu.
 
 1. Bangun 5-10 query dari `profile.targets` (role x lokasi x industri, plus
    variasi remote dan bahasa Inggris/Indonesia).
-2. Buka tiap query lewat browser (Playwright), viewport 1280x900, delay
-   human-like, jeda antar halaman. Baca kartu lowongan (company, role, location,
-   url, posted).
+2. Buka tiap query lewat **browser session berprofil persisten** (lihat
+   `references/browser-session.md`): `browser_session.py --profile
+   /workspace/output/browser_profile --steps "open:<url>;wait:2500;shot"`.
+   Viewport 1280x900, delay human-like, jeda antar halaman. WAJIB pakai helper
+   itu - browser tanpa profil persisten membuang login tiap giliran. Baca kartu
+   lowongan (company, role, location, url, posted).
 3. Skor tiap lowongan dengan `scripts/score_job.py` (lihat `references/scoring.md`),
    lalu simpan dengan `scripts/upsert_job.py` (dedupe otomatis).
 4. berhenti setelah 2 halaman kosong atau 50 lowongan.
@@ -67,7 +74,9 @@ Lihat `references/materials.md`.
 
 Lihat `references/apply-flow.md` untuk langkah, mapping field, dan konfirmasi.
 
-1. Buka URL lowongan, pastikan halaman masih cocok dengan data lowongan.
+1. Buka URL lowongan lewat `browser_session.py` (profil persisten, lihat
+   `references/browser-session.md`), pastikan halaman masih cocok dengan data
+   lowongan.
 2. Klik tombol Apply/Easy Apply, isi formulir **hanya** dari CV master,
    unggah `resume_tailored.md` bila ada kolom berkas.
 3. Sebelum submit:
