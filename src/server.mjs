@@ -495,6 +495,24 @@ async function cloudTurn(chatId, text) {
         try { await cloudApi('/minimax-cloud/api/v1/session/' + encodeURIComponent(sid) + '/archive', { method: 'POST', token: await tokenForLabel(label) }); } catch { /* abaikan */ }
       } catch (e2) {
         log('pemulihan sesi gagal: ' + String((e2 && e2.message) || e2).slice(0, 160));
+        // Ekspor histori butuh token akun pemilik lama; kalau akun itu sudah
+        // mati, sesi BARU langsung dibuat di akun aktif (konteks di-load ulang).
+        // Tanpa ini lease tetap menunjuk sesi rusak dan tiap giliran gagal.
+        try {
+          const tok = await tokenForLabel(label);
+          const agentId = await agentIdForLabel(label);
+          const sidBaru = await cloudCreateSession(agentId, 'gibran-bot-' + key, tok);
+          const isiBaru = CONTEXT + '\n\n' + userContextBlock(key) + '\n\n' + memoryBlock(key)
+            + '\n\n---\n\n' + text;
+          const outBaru = await cloudPost(sidBaru, isiBaru, { token: tok, sender: { agent_name: agentId } });
+          reply = (outBaru && outBaru.text) || '';
+          path = 'restarted';
+          migrated = !!reply;
+          setChatLease(key, { label, sessionId: sidBaru, agentId, owner: label, mode: 'cloud' });
+          log('sesi dibuat ulang tanpa histori: ' + sidBaru + ' di ' + label);
+        } catch (e3) {
+          log('gagal membuat sesi baru: ' + String((e3 && e3.message) || e3).slice(0, 160));
+        }
       }
     }
     // a) kredit habis -> klaim check-in harian lalu ulangi di akun yang sama
