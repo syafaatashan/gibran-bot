@@ -9,7 +9,9 @@ import { cloud as sharedCloud } from './minimax.mjs'
 export const DRIVE_PATH = '/minimax-cloud/api/v1/drive/file';
 
 // Nama file internal bot: dipakai untuk live view, tidak dikirim ke user.
+// File internal bot (live view). Nama dengan sufik/nomor juga ikut dikecualkan.
 export const INTERNAL_FILES = Object.freeze(['frame_latest.png', 'frame_status.json']);
+const INTERNAL_RE = /^frame_(latest|status)(\s*\(\d+\))?\./i;
 
 // Mime yang boleh dikirim ke user.
 export const SENDABLE_MIME = Object.freeze([
@@ -201,6 +203,9 @@ export function sendableFiles(nodes, opts = {}) {
     if (!n || !n.name || !n.cdnUrl) continue;
     if (n.isDeployedSite) continue;
     if (blocked.has(String(n.name).toLowerCase())) continue;
+    // File internal live view (frame_latest (4).png, frame_status.json) tidak
+    // boleh masuk ke chat user - cuma untuk live view.
+    if (INTERNAL_RE.test(String(n.name || ''))) continue;
     const mime = normalizeMime(n.mime);
     if (allow) {
       if (!allow.has(mime)) continue;

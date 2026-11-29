@@ -473,7 +473,7 @@ async function deliverTurn(chatId, text) {
       const file = fr && (fr.path || fr.filePath);
       if (file && fs.existsSync(file)) {
         const step = (fr.meta && fr.meta.step) || 'sedang berjalan';
-        await sendPhoto(chatId, fs.readFileSync(file), 'Browser live - ' + step + '\n' + liveUrlFor(key));
+        await sendPhoto(chatId, fs.readFileSync(file), 'Browser live - ' + step);
       }
     } catch (e) {
       log('relay frame gagal: ' + String((e && e.message) || e).slice(0, 120));
