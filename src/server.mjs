@@ -652,6 +652,7 @@ const BOT_COMMANDS = [
   { command: 'sessions', description: 'Sesi aktif dan akunnya' },
   { command: 'memory', description: 'Memori profil saya' },
   { command: 'nodes', description: 'Perangkat terhubung' },
+  { command: 'outbox', description: 'Email lamaran tersimpan' },
   { command: 'mode', description: 'Mode kirim lamaran' },
   { command: 'stop', description: 'Hentikan aksi yang sedang jalan' },
 ];
@@ -869,6 +870,18 @@ async function handleCommand(msg) {
     }
     const lines = list.map((n, i) => (i + 1) + '. ' + (n.name || n.id) + ' | ' + (n.online ? 'online' : 'offline') + ' | ' + n.id);
     await sendMessage(chatId, 'Perangkat kamu:\n' + lines.join('\n'));
+    return true;
+  }
+  if (cmd === '/outbox' || cmd === '/email') {
+    const items = listOutbox(key);
+    if (!items.length) {
+      await sendMessage(chatId, 'Belum ada email tersimpan. Saat lamaran disiapkan, emailnya muncul di sini.');
+      return true;
+    }
+    const lines = items.slice(0, 10).map((it, i) => (i + 1) + '. ' + (it.subject || '(tanpa subjek)')
+      + '\n   ke: ' + (it.to || '-')
+      + '\n   ' + String(it.body || '').slice(0, 140).replace(/\n/g, ' '));
+    await sendMessage(chatId, 'Email tersimpan (' + items.length + '):\n' + lines.join('\n'));
     return true;
   }
   const prompts = {
