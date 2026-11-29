@@ -333,7 +333,19 @@ function httpJson(method, url, body) {
 const state = {
   frame: null, frameAt: 0, frames: 0, idle: true, title: '', url: START_URL,
   tabs: [], controller: null, clipboard: '', lastEventAt: 0,
+  viewport: { w: 0, h: 0 },
 };
+
+// Ukuran frame screencast (yang dikirim ke panel) vs ukuran viewport asli
+// browser. Koordinat klik dari panel berada di ruang frame, sedangkan
+// Input.dispatchMouseEvent memakai ruang viewport - jadi harus diskalakan.
+const SCREEN_W = 1152;
+const SCREEN_H = 720;
+function toViewport(x, y) {
+  const vw = state.viewport && state.viewport.w ? state.viewport.w : SCREEN_W;
+  const vh = state.viewport && state.viewport.h ? state.viewport.h : SCREEN_H;
+  return { x: (Number(x || 0) * vw) / SCREEN_W, y: (Number(y || 0) * vh) / SCREEN_H };
+}
 let cdp = null;
 
 const KEYCODES = {
@@ -360,6 +372,9 @@ function onCdpEvent(ev) {
       saveFrameFile(state.frame);
       if (state.controller) state.controller.sendBinary(state.frame);
       const meta = (ev.params && ev.params.metadata) || {};
+      if (meta.deviceWidth && meta.deviceHeight) {
+        state.viewport = { w: Number(meta.deviceWidth), h: Number(meta.deviceHeight) };
+      }
       if (meta.sessionId) cdp.send('Page.screencastFrameAck', { sessionId: meta.sessionId }).catch(() => {});
     }
   } else if (ev.method === 'Page.frameNavigated') {
@@ -403,14 +418,16 @@ function sendInput(msg) {
   try { m = JSON.parse(msg); } catch (e) { return; }
   const fire = (method, params) => cdp.send(method, params).catch(() => {});
   if (m.type === 'mouse') {
+    const pt = toViewport(m.x, m.y);
     const type = m.action === 'down' ? 'mousePressed' : m.action === 'up' ? 'mouseReleased' : 'mouseMoved';
     fire('Input.dispatchMouseEvent', {
-      type: type, x: m.x || 0, y: m.y || 0,
+      type: type, x: pt.x, y: pt.y,
       button: m.button || 'left', clickCount: m.action === 'down' ? 1 : 0,
       buttons: m.action === 'down' ? 1 : 0,
     });
   } else if (m.type === 'wheel') {
-    fire('Input.dispatchMouseEvent', { type: 'mouseWheel', x: m.x || 0, y: m.y || 0, deltaX: m.dx || 0, deltaY: m.dy || 0 });
+    const pt = toViewport(m.x, m.y);
+    fire('Input.dispatchMouseEvent', { type: 'mouseWheel', x: pt.x, y: pt.y, deltaX: m.dx || 0, deltaY: m.dy || 0 });
   } else if (m.type === 'text') {
     fire('Input.insertText', { text: String(m.text || '') });
   } else if (m.type === 'key') {
