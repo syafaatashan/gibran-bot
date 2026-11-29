@@ -50,7 +50,9 @@ async function callMultipart(method, fields, file) {
   const fd = new FormData();
   for (const [k, v] of Object.entries(fields || {})) {
     if (v === undefined || v === null || v === '') continue;
-    fd.append(k, String(v));
+    // Objek (mis. reply_markup) harus jadi JSON, bukan "[object Object]" -
+    // kalau tidak Telegram balas "can't parse reply keyboard".
+    fd.append(k, typeof v === 'object' ? JSON.stringify(v) : String(v));
   }
   if (file && file.blob) fd.append(file.field, file.blob, file.filename);
   const res = await fetch(apiUrl(method), { method: 'POST', body: fd });
