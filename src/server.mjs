@@ -698,6 +698,12 @@ async function handleCallbackQuery(update) {
   }
   // Tombol kontrol live browser (prefix gb:) - bekerja langsung di chat.
   if (data.startsWith('gb:')) {
+    if (data === 'gb:start') {
+      await say('Menyalakan browser cloud. Frame akan masuk ke chat ini.');
+      await startLiveBrowser(chatId, 'Browser cloud dijalankan.');
+      await deliverTurn(chatId, PROMPT_BROWSER_START);
+      return;
+    }
     if (data === 'gb:record') {
       const rec = await publishRecording(chatId);
       if (!rec.ok) await say('Belum ada rekaman browsing untuk sesi ini.');

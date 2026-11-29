@@ -22,7 +22,7 @@ fs.writeFileSync(framePath, Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]));
 try {
   await uji('sembilan zona ada di keyboard', () => {
     const rows = liveKeyboard(false);
-    const zones = rows.slice(0, 3).flat().map((b) => b.callback_data);
+    const zones = rows.slice(1, 4).flat().map((b) => b.callback_data);
     assert.equal(zones.length, 9);
     for (let i = 0; i < 9; i++) assert.ok(zones.includes(LB.ZONE + i), 'zona ' + i + ' hilang');
   });

@@ -27,6 +27,7 @@ export const LB = {
   TYPE: 'gb:type',
   STOP: 'gb:stop',
   RECORD: 'gb:record',
+  START: 'gb:start',
   RESUME: 'gb:resume',
   TAKE: 'gb:take',
   ZONE: 'gb:z',
@@ -37,13 +38,13 @@ const btn = (text, callback_data) => ({ text, callback_data });
 // 9 zona klik (3x3) untukeleasebrowser dari chat.
 export function liveKeyboard(manual) {
   return [
+    [btn('🚀 Mulai browser', LB.START), manual ? btn('Kembali ke bot', LB.RESUME) : btn('Ambil alih', LB.TAKE)],
     [btn('↖️', LB.ZONE + '0'), btn('⬆️', LB.ZONE + '1'), btn('↗️', LB.ZONE + '2')],
     [btn('⬅️', LB.ZONE + '3'), btn('⏺', LB.ZONE + '4'), btn('➡️', LB.ZONE + '5')],
     [btn('↙️', LB.ZONE + '6'), btn('⬇️', LB.ZONE + '7'), btn('↘️', LB.ZONE + '8')],
     [btn('🔼 scroll', LB.UP), btn('🔽 scroll', LB.DOWN)],
     [btn('⌨️ Ketik', LB.TYPE), btn('🔙 Back', LB.BACK), btn('🔄 Reload', LB.RELOAD)],
     [btn('🎬 Rekaman', LB.RECORD)],
-    [manual ? btn('Kembali ke bot', LB.RESUME) : btn('Ambil alih', LB.TAKE)],
   ];
 }
 
