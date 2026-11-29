@@ -147,11 +147,23 @@ export async function assignStickyAccount(chatId, opts = {}) {
   // Kalau pool lebih kecil dari ambang reservasi, pakai seluruh pool
   // (jangan gagal total - lebih baik berbagi akun daripada chat mati).
   const start = reserveFrom < pool.accounts.length ? reserveFrom : 0;
+  // Kandidat diurutkan: access token yang masih valid dulu. Akun seperti ini
+  // bisa dipakai tanpa refresh, jadi refresh token single-use tidak terbuang
+  // dan akun tidak mati sia-sia.
+  const soon = Date.now() + 5 * 60 * 1000;
+  const kandidat = [];
   for (let i = start; i < pool.accounts.length; i++) {
     const acc = pool.accounts[i];
     if (!acc || acc.dead) continue;
     const label = String(acc.label || acc.email || '').trim();
     if (!label || used.has(label)) continue;
+    const fresh = acc.accessToken && Number(acc.expiresAtMs || 0) > soon;
+    kandidat.push({ acc: acc, label: label, fresh: fresh });
+  }
+  kandidat.sort((a, b) => (b.fresh ? 1 : 0) - (a.fresh ? 1 : 0));
+  for (const c of kandidat) {
+    const acc = c.acc;
+    const label = c.label;
     const reserved = Array.from(new Set((prof.reservedAccounts || []).concat([label])));
     // Tandai kepemilikan di pool: akun ini milik user ini, tidak boleh dipakai user lain.
     acc.owner = key;

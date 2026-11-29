@@ -216,6 +216,7 @@ export async function rotateRobust(targetIndex, opts = {}) {
     ? targetIndex % n
     : (pool.currentIndex + 1 + n) % n;
   let scanned = 0;
+  let gagalRefresh = 0;
   // Kandidat diurutkan: access token yang masih valid dulu (tanpa refresh,
   // jadi refresh token single-use tidak terbuang). Baru akun yang perlu refresh.
   const soon = Date.now() + 5 * 60 * 1000;
@@ -259,6 +260,13 @@ export async function rotateRobust(targetIndex, opts = {}) {
         acc.dead = true;
         acc.deadReason = 'invalid_grant';
         pool.persist();
+        // REM DARURAT: refresh token single-use yang sudah habis = akun mati
+        // permanen. Kalau pindai terus, satu giliran bisa membunuh ratusan akun.
+        gagalRefresh++;
+        if (gagalRefresh >= 3) {
+          log('pindai rotasi dihentikan: ' + gagalRefresh + ' refresh invalid_grant berturut (pool hampir habis)');
+          break;
+        }
       }
     }
   }
