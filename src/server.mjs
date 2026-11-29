@@ -24,7 +24,7 @@ import { buildContextBrief } from './session-context.mjs';
 import { formatAnswer, chunkText } from './format.mjs';
 import {
   MAIN_MENU, APPLY_CONFIRM, MODE_MENU, BROWSER_MENU, toInlineKeyboard,
-  CB_SCAN, CB_CV, CB_APPLY, CB_STATUS, CB_BROWSER, CB_MODE_CONFIRM, CB_MODE_AUTO,
+  CB_SCAN, CB_FEED, CB_CV, CB_APPLY, CB_STATUS, CB_BROWSER, CB_MODE_CONFIRM, CB_MODE_AUTO,
   CB_APPLY_YES, CB_APPLY_NO, CB_REMOTE, CB_TAKEOVER, CB_RESUME, CB_BACK, CB_RELOAD, CB_BROWSER_START,
 } from './keyboard.mjs';
 import { listDrive, pickNewNodes, sendableFiles, imageBytes, downloadFile, seenKey } from './cloud-files.mjs';
@@ -39,6 +39,11 @@ import { listProfiles, loadProfile } from './user-store.mjs';
 import { buildSearchPlan } from './linkedin/search.mjs';
 import { buildApplyPlan, buildApplyMessage, shouldStop } from './linkedin/apply.mjs';
 import * as orch from './orchestrator.mjs';
+import { getFeed, searchFeed, feedStatus, reorderFeed, regenerateFeed, SCAN_PROMPT } from './feed.mjs';
+import { listSaved, saveItem } from './saved.mjs';
+import { listIdeas } from './ideas.mjs';
+import { listTasks, addTask, removeTask, toggleTask, runDueTasks, describeTask } from './tasks.mjs';
+import { listOutbox } from './mailer.mjs';
 import { LiveChat, liveKeyboard, encodeVideo } from './browser-live.mjs';
 
 const CONTEXT = buildContextBundle();
@@ -607,6 +612,10 @@ const BOT_COMMANDS = [
   { command: 'summary', description: 'Ringkasan progres' },
   { command: 'status', description: 'Status pencarian' },
   { command: 'browser', description: 'Live view browser' },
+  { command: 'feed', description: 'Lihat feed lowongan' },
+  { command: 'saved', description: 'Lowongan tersimpan' },
+  { command: 'ideas', description: 'Ide lowongan' },
+  { command: 'task', description: 'Task terjadwal' },
   { command: 'mode', description: 'Mode kirim lamaran' },
   { command: 'stop', description: 'Hentikan aksi yang sedang jalan' },
 ];
@@ -618,10 +627,13 @@ const HELP_TEXT = [
   'Apply - saya siapkan CV tailor dan cover letter, lalu kirim setelah kamu setuju.',
   'CV - lengkapi CV master satu per satu.',
   'Status - ringkasan progres lamaran.',
+  'Feed - daftar lowongan hasil pencarian, bisa dicari dan disimpan.',
+  'Tersimpan - lowongan yang kamu simpan, dan ide lowongan.',
+  'Task - jadwalkan scan lowongan otomatis, misal /task add scan 08.',
   'Browser live - lihat dan ambil alih browser yang saya jalankan.',
   'Mode - pilih konfirmasi dulu atau auto submit.',
   '',
-  'Perintah: /help /resume /scan /apply /dream /summary /status /browser /mode /stop',
+  'Perintah: /help /resume /scan /apply /dream /summary /status /feed /saved /ideas /task /browser /mode /stop',
 ].join('\n');
 
 const PROMPT_SCAN = 'Cari lowongan baru sesuai preferensi saya. Ikuti protokol frame browser: tulis frame_latest.png dan frame_status.json setiap langkah penting, simpan hasil ke /workspace/output/Job_Listings.csv, lalu ringkas temuan dalam pesan pendek.';
@@ -649,6 +661,96 @@ async function handleCommand(msg) {
   }
   if (cmd === '/browser') {
     await startLiveBrowser(chatId, 'Browser live aktif di chat ini.');
+    return true;
+  }
+  if (cmd === '/feed' || cmd === '/lowongan') {
+    const q = rest.trim();
+    if (/^(lagi|again| ulang)$/i.test(q)) {
+      await sendMessage(chatId, 'Oke, aku pindai lowongan baru. Hasilnya muncul di feed dan dikirim ke sini.');
+      try {
+        await regenerateFeed(key, {
+          runner: async (userKey, prompt) => {
+            await deliverTurn(userKey, prompt);
+            return { ok: true };
+          },
+        });
+      } catch (e) {
+        log('regenerate feed gagal: ' + String((e && e.message) || e).slice(0, 120));
+      }
+      return true;
+    }
+    const res = q ? searchFeed(key, q) : getFeed(key);
+    if (!res.cards || !res.cards.length) {
+      await sendMessage(chatId, 'Feed masih kosong. Tekan "Cari lowongan" dulu, nanti hasilnya muncul di sini.', { reply_markup: toInlineKeyboard(MAIN_MENU) });
+      return true;
+    }
+    const lines = res.cards.slice(0, 10).map((c, i) => {
+      const no = i + 1;
+      const score = c.score ? ' ★' + c.score : '';
+      const loc = c.location ? ' (' + c.location + ')' : '';
+      const url = c.url ? '\n   ' + c.url : '';
+      return no + '. ' + c.role + ' - ' + c.company + loc + score + url;
+    });
+    await sendMessage(chatId, 'Feed lowongan (' + res.cards.length + '):\n' + lines.join('\n')
+      + '\n\nSimpan: /save <url> | Cari lagi: /feed lagi', { reply_markup: toInlineKeyboard(MAIN_MENU) });
+    return true;
+  }
+  if (cmd === '/saved') {
+    const items = listSaved(key);
+    if (!items.length) {
+      await sendMessage(chatId, 'Belum ada lowongan tersimpan. Kirim /save <url> atau pakai tombol Feed.');
+      return true;
+    }
+    const lines = items.slice(0, 15).map((it, i) => (i + 1) + '. ' + it.role + ' - ' + it.company + '\n   ' + it.url);
+    await sendMessage(chatId, 'Tersimpan (' + items.length + '):\n' + lines.join('\n'));
+    return true;
+  }
+  if (cmd === '/save') {
+    const url = rest.trim();
+    if (!url) {
+      await sendMessage(chatId, 'Format: /save <url lowongan>');
+      return true;
+    }
+    const res = saveItem(key, { url, role: '', company: '' });
+    await sendMessage(chatId, res.ok ? 'Disimpan: ' + url : ('Gagal: ' + (res.reason || 'tidak diketahui')));
+    return true;
+  }
+  if (cmd === '/ideas') {
+    const ideas = listIdeas(key);
+    if (!ideas.length) {
+      await sendMessage(chatId, 'Belum ada ide kartu. Sebutkan perusahaan/lowongan yang kamu incar, nanti ku simpan sebagai kartu ide.');
+      return true;
+    }
+    const lines = ideas.slice(0, 15).map((it, i) => (i + 1) + '. ' + it.title + (it.company ? ' (' + it.company + ')' : '') + (it.url ? '\n   ' + it.url : ''));
+    await sendMessage(chatId, 'Kartu ide (' + ideas.length + '):\n' + lines.join('\n'));
+    return true;
+  }
+  if (cmd === '/tasks' || cmd === '/task') {
+    if (!rest.trim()) {
+      const tasks = listTasks(key);
+      if (!tasks.length) {
+        await sendMessage(chatId, 'Belum ada task. Contoh: /task add scan 08 (scan lowongan tiap jam 08)');
+        return true;
+      }
+      const lines = tasks.map((t) => '- ' + describeTask(t));
+      await sendMessage(chatId, 'Task kamu:\n' + lines.join('\n') + '\n\nTambah: /task add scan 08 | Hapus: /task off <id>');
+      return true;
+    }
+    const parts = rest.trim().split(/\s+/);
+    const sub = (parts[0] || '').toLowerCase();
+    if (sub === 'add' && parts[1]) {
+      const type = (parts[1] || '').toLowerCase() === 'summary' ? 'summary' : 'scan';
+      const hour = Number(parts[2]);
+      const t = addTask(key, { type, hour: Number.isFinite(hour) ? hour : 8, minute: Number(parts[3] || 0) });
+      await sendMessage(chatId, t.ok === false ? ('Gagal: ' + (t.reason || 'tidak diketahui')) : ('Task dibuat: ' + describeTask(t.task || t)));
+      return true;
+    }
+    if ((sub === 'off' || sub === 'hapus') && parts[1]) {
+      const r = removeTask(key, parts[1]);
+      await sendMessage(chatId, r.ok ? 'Task dihapus.' : ('Gagal: ' + (r.reason || 'tidak ditemukan')));
+      return true;
+    }
+    await sendMessage(chatId, 'Format: /task add scan 08 | /task off <id>');
     return true;
   }
   if (cmd === '/mode') {
@@ -763,11 +865,26 @@ async function handleCallbackQuery(update) {
     return;
   }
   const actions = {
+    [CB_FEED]: null,
     [CB_SCAN]: PROMPT_SCAN,
     [CB_CV]: PROMPT_CV,
     [CB_APPLY]: PROMPT_APPLY,
     [CB_STATUS]: 'Beri ringkasan status: lowongan aktif, yang sudah dilamar, dan langkah berikutnya.',
   };
+  if (data === CB_FEED) {
+    const res = getFeed(key);
+    if (!res.cards || !res.cards.length) {
+      await say('Feed masih kosong. Tekan "Cari lowongan" dulu.', MAIN_MENU);
+      return;
+    }
+    const lines = res.cards.slice(0, 10).map((c, i) => {
+      const score = c.score ? ' ★' + c.score : '';
+      const loc = c.location ? ' (' + c.location + ')' : '';
+      return (i + 1) + '. ' + c.role + ' - ' + c.company + loc + score + '\n   ' + c.url;
+    });
+    await say('Feed lowongan (' + res.cards.length + '):\n' + lines.join('\n'), MAIN_MENU);
+    return;
+  }
   if (actions[data]) {
     await deliverTurn(chatId, actions[data]);
     return;
@@ -1224,9 +1341,61 @@ const server = http.createServer((req, res) => {
   return send(res, 404, { ok: false, error: 'not found' });
 });
 
+// --- scheduler task terjadwal -----------------------------------------
+// Menjalankan task milik user yang sudah jatuh tempo (mis. pindai lowongan
+// tiap jam 9). Modul tasks.mjs tidak memanggil API cloud sendiri, jadi
+// lead menyuntikkan runner yang memakai deliverTurn -> akun cloud user itu.
+let schedulerTimer = null;
+
+function scheduledPrompt(task) {
+  if (task && task.type === 'summary') {
+    return 'Buatkan ringkasan harian lowongan: lowongan baru yang cocok, lowongan yang sudah dilamar,',
+      + ' dan langkah berikutnya. Ringkas dalam maksimal 5 baris.';
+  }
+  return SCAN_PROMPT;
+}
+
+async function runScheduledTask(userKey, task) {
+  const key = String(userKey);
+  try {
+    await deliverTurn(key, scheduledPrompt(task));
+    log('scheduler: task [' + String(task && task.id) + '] user ' + key + ' selesai');
+    return { ok: true };
+  } catch (e) {
+    log('scheduler: task [' + String(task && task.id) + '] user ' + key
+      + ' gagal: ' + String((e && e.message) || e).slice(0, 160));
+    throw e;
+  }
+}
+
+async function schedulerTick() {
+  try {
+    const res = await runDueTasks(new Date(), { runner: runScheduledTask });
+    if (res.ran.length || res.failed.length) {
+      log('scheduler: ' + res.ran.length + ' task jalan, ' + res.failed.length + ' gagal');
+      for (const f of res.failed) {
+        log('scheduler gagal [' + String(f.id) + ']: ' + String(f.error).slice(0, 160));
+      }
+    }
+  } catch (e) {
+    log('scheduler error: ' + String((e && e.message) || e).slice(0, 160));
+  }
+}
+
+function startScheduler() {
+  if (schedulerTimer) return;
+  schedulerTimer = setInterval(() => { schedulerTick(); }, 60000);
+  if (schedulerTimer && typeof schedulerTimer.unref === 'function') schedulerTimer.unref();
+  log('scheduler aktif: cek task jatuh tempo tiap 60 detik');
+  // Cek pertama menyusul boot supaya task yang jatuh tempo saat container
+  // mati tetap tertangani.
+  setTimeout(() => { schedulerTick(); }, 8000);
+}
+
 server.listen(CFG.port, '0.0.0.0', async () => {
   log('gibran-bot listening di :' + CFG.port + ' mode=' + CFG.mode);
   log('konteks dimuat: ' + CONTEXT.length + ' karakter | chain akun: ' + chainLabels().length);
+  startScheduler();
   try {
     await setMyCommands(BOT_COMMANDS);
     log('perintah bot didaftarkan: ' + BOT_COMMANDS.length);

@@ -2,6 +2,7 @@
 // Tombol Bahasa Indonesia singkat supaya enak dibaca di layar HP.
 
 export const CB_SCAN = 'gibran:scan';
+export const CB_FEED = 'gibran:feed';
 export const CB_CV = 'gibran:cv';
 export const CB_APPLY = 'gibran:apply';
 export const CB_STATUS = 'gibran:status';
@@ -20,7 +21,7 @@ export const CB_BROWSER_START = 'gibran:browser:start';
 export const CB_MODE_MENU = 'gibran:mode';
 
 export const ALL_CALLBACKS = Object.freeze([
-  CB_SCAN, CB_CV, CB_APPLY, CB_STATUS, CB_BROWSER, CB_MODE_MENU,
+  CB_SCAN, CB_FEED, CB_CV, CB_APPLY, CB_STATUS, CB_BROWSER, CB_MODE_MENU,
   CB_MODE_CONFIRM, CB_MODE_AUTO, CB_APPLY_YES, CB_APPLY_NO, CB_REMOTE,
   CB_TAKEOVER, CB_RESUME, CB_BACK, CB_RELOAD, CB_BROWSER_START,
 ]);
@@ -28,9 +29,10 @@ export const ALL_CALLBACKS = Object.freeze([
 const btn = (text, callback_data) => ({ text, callback_data });
 
 export const MAIN_MENU = [
-  [btn('Cari lowongan', CB_SCAN), btn('CV saya', CB_CV)],
-  [btn('Apply', CB_APPLY), btn('Status', CB_STATUS)],
-  [btn('Browser live', CB_BROWSER), btn('Mode', CB_MODE_MENU)],
+  [btn('Cari lowongan', CB_SCAN), btn('Feed', CB_FEED)],
+  [btn('CV saya', CB_CV), btn('Apply', CB_APPLY)],
+  [btn('Status', CB_STATUS), btn('Browser live', CB_BROWSER)],
+  [btn('Mode', CB_MODE_MENU)],
 ];
 
 export const APPLY_CONFIRM = [
