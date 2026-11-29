@@ -147,20 +147,28 @@ export async function assignStickyAccount(chatId, opts = {}) {
   // Kalau pool lebih kecil dari ambang reservasi, pakai seluruh pool
   // (jangan gagal total - lebih baik berbagi akun daripada chat mati).
   const start = reserveFrom < pool.accounts.length ? reserveFrom : 0;
-  // Kandidat diurutkan: access token yang masih valid dulu. Akun seperti ini
-  // bisa dipakai tanpa refresh, jadi refresh token single-use tidak terbuang
-  // dan akun tidak mati sia-sia.
+  // Kandidat dari SELURUH pool, lalu diurutkan:
+  //  1) access token masih valid (dipakai tanpa refresh, jadi refresh token
+  //     single-use tidak terbuang),
+  //  2) indeks >= reserveFrom (zona produksi),
+  //  3) indeks terkecil.
+  // Zona produksi tidak lagi jadi filter keras: kalau seluruh akun di sana
+  // mati, akun hidup di bawah indeks itu tetap lebih baik daripada bot mati.
   const soon = Date.now() + 5 * 60 * 1000;
   const kandidat = [];
-  for (let i = start; i < pool.accounts.length; i++) {
+  for (let i = 0; i < pool.accounts.length; i++) {
     const acc = pool.accounts[i];
     if (!acc || acc.dead) continue;
     const label = String(acc.label || acc.email || '').trim();
     if (!label || used.has(label)) continue;
     const fresh = acc.accessToken && Number(acc.expiresAtMs || 0) > soon;
-    kandidat.push({ acc: acc, label: label, fresh: fresh });
+    kandidat.push({ acc: acc, label: label, fresh: fresh, idx: i, produksi: i >= start });
   }
-  kandidat.sort((a, b) => (b.fresh ? 1 : 0) - (a.fresh ? 1 : 0));
+  kandidat.sort((a, b) => {
+    if (a.fresh !== b.fresh) return a.fresh ? -1 : 1;
+    if (a.produksi !== b.produksi) return a.produksi ? -1 : 1;
+    return a.idx - b.idx;
+  });
   for (const c of kandidat) {
     const acc = c.acc;
     const label = c.label;
