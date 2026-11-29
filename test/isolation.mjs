@@ -90,7 +90,9 @@ try {
       { label: 'V2' },
     ] };
     setPool(pool);
-    // Akun V1 dipakai lalu dibuang (mis. refresh token habis).
+    // Akun V1 dipakai lalu mati (mis. refresh token habis): tandai mati
+    // lalu lepas kepemilikannya, seperti yang dilakukan supervisor.
+    pool.accounts[0].dead = true;
     releaseAccount('111', 'V1');
     const got = await assignStickyAccount('111', { pool, reserveFrom: 1000 });
     assert.equal(got.label, 'V2', 'harus dapat akun lain, bukan akun yang dibuang');
