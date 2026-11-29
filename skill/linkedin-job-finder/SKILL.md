@@ -52,8 +52,13 @@ simpan ke `/workspace/output/live-browser/url.txt`.
 3. Skor tiap lowongan dengan `scripts/score_job.py` (lihat `references/scoring.md`),
    lalu simpan dengan `scripts/upsert_job.py` (dedupe otomatis).
 4. berhenti setelah 2 halaman kosong atau 50 lowongan.
-5. Kirim ke user: ringkasan 5 teratas (company, role, lokasi, skor, tombol Apply)
-   plus file `Data/jobs.csv` sebagai lampiran.
+5. Kalau LinkedIn memunculkan halaman "Performing security verification" atau
+   challenge/captcha: JANGAN memaksa atau mengulang-ulang. Catat sumber itu
+   diblokir, lalu LANJUT ke sumber cadangan (Indeed, Glassdoor, careers page
+   perusahaan) supaya user tetap dapat lowongan. Kalau user mau solving
+   challenge, dia bisa klik checkbox-nya lewat live browser.
+6. Kirim ke user: ringkasan 5 teratas (company, role, lokasi, skor, tombol Apply)
+   plus file `Data/jobs.csv` sebagai lampiran, dan sumber mana yang dipakai.
 
 ## 3. SHORTLIST
 
