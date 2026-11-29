@@ -23,6 +23,7 @@ menampilkan frame live ke user.
 """
 import json
 import os
+import subprocess
 import sys
 import time
 
@@ -95,6 +96,52 @@ def parse_steps(raw):
     return out
 
 
+def run_cli_fallback(steps_raw, profile, out_dir, reason):
+    """Mode cadangan: Chromium CLI (open + shot) tanpa Playwright."""
+    exe = find_chromium()
+    if not exe:
+        die("Playwright tidak tersedia (" + reason + ") dan Chromium tidak ditemukan", 2)
+    report = {"steps": [], "profile": profile, "mode": "cli-fallback",
+              "chromium": exe, "catatan": "Playwright tidak tersedia: " + reason}
+    for name, arg in parse_steps(steps_raw):
+        if name not in ("open", "shot", "wait"):
+            report["steps"].append({"step": name, "ok": False,
+                                      "note": "butuh Playwright (tidak ada di runtime)"})
+            continue
+        if name == "wait":
+            time.sleep(min(float(arg or 2500) / 1000.0, 10))
+            continue
+        url = arg if name == "open" else "about:blank"
+        frame = os.path.join(out_dir, FRAME_NAME)
+        cmd = [exe, "--headless", "--disable-gpu", "--no-sandbox",
+               "--disable-dev-shm-usage", "--hide-scrollbars",
+               "--user-data-dir=" + profile, "--window-size=1280,900",
+               "--virtual-time-budget=9000", "--screenshot=" + frame]
+        if name == "open":
+            cmd.append(url)
+        try:
+            subprocess.run(cmd, timeout=120, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL)
+            ok = os.path.exists(frame)
+            report["steps"].append({"step": name, "ok": ok,
+                                      "note": (url[:60] if name == "open" else "frame")})
+            if ok:
+                write_status(out_dir, name, "frame CLI fallback", url)
+        except Exception as e:
+            report["steps"].append({"step": name, "ok": False, "note": str(e)[:160]})
+    try:
+        files = []
+        for root, dirs, names in os.walk(profile):
+            for n in names:
+                files.append(n)
+            if len(files) > 400:
+                break
+        report["profile_files"] = len(files)
+    except Exception:
+        report["profile_files"] = -1
+    print(json.dumps(report, ensure_ascii=False))
+    return 0
+
 def main(argv):
     profile = DEFAULT_PROFILE
     out_dir = DEFAULT_OUT
@@ -115,7 +162,9 @@ def main(argv):
     try:
         from playwright.sync_api import sync_playwright
     except Exception as e:
-        die("Playwright tidak tersedia di runtime: " + str(e)[:160])
+        # Fallback: Chromium CLI bisa buka + screenshot (profil tetap persisten),
+        # tapi klik/ketik butuh Playwright.
+        return run_cli_fallback(steps_raw, profile, out_dir, str(e)[:160])
 
     steps = parse_steps(steps_raw)
     exe = find_chromium()
