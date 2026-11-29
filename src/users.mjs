@@ -125,6 +125,19 @@ export async function assignStickyAccount(chatId, opts = {}) {
     releaseAccount(key, prof.accountLabel);
   }
 
+  // Akun di pool yang SUDAH ditag-owner oleh user ini tapi profilnya belum
+  // mencatat (mis. lease hilang setelah restart container): pakai ulang akun
+  // itu. Tanpa cabang ini user kehilangan akunnya dan ada akun nyasar.
+  for (const acc of pool.accounts) {
+    if (!acc || acc.dead) continue;
+    if (String(acc.owner || '') !== key) continue;
+    const label = String(acc.label || acc.email || '').trim();
+    if (!label) continue;
+    const reserved = Array.from(new Set((prof.reservedAccounts || []).concat([label])));
+    saveProfile(key, { accountLabel: label, reservedAccounts: reserved });
+    return { label, agentId: await agentIdFor(pool, label) };
+  }
+
   const used = reservedLabelSet();
   // Akun yang sudah ditag-owner oleh user lain juga dianggap terpakai,
   // walau profilnya belum tercatat (mis. setelah restart container).
