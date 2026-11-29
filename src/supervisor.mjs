@@ -216,11 +216,22 @@ export async function rotateRobust(targetIndex, opts = {}) {
     ? targetIndex % n
     : (pool.currentIndex + 1 + n) % n;
   let scanned = 0;
+  // Kandidat diurutkan: access token yang masih valid dulu (tanpa refresh,
+  // jadi refresh token single-use tidak terbuang). Baru akun yang perlu refresh.
+  const soon = Date.now() + 5 * 60 * 1000;
+  const order = [];
   for (let i = 0; i < n; i++) {
     const idx = (start + i) % n;
     const acc = pool.accounts[idx];
     if (!acc || acc.dead) continue;
     if (!isAccountUsableBy(acc, ownerChatId)) continue;
+    const fresh = acc.accessToken && Number(acc.expiresAtMs || 0) > soon;
+    order.push({ idx: idx, acc: acc, fresh: fresh });
+  }
+  order.sort((a, b) => (b.fresh ? 1 : 0) - (a.fresh ? 1 : 0));
+  for (const cand of order) {
+    const idx = cand.idx;
+    const acc = cand.acc;
     const label = acc.label || acc.email;
     scanned++;
     if (scanned % 25 === 0) log('memindai kredit akun: ' + scanned + ' (' + label + ')');

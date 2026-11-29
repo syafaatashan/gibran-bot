@@ -1421,18 +1421,20 @@ const server = http.createServer((req, res) => {
     if (!opsOk(req)) return send(res, 401, { ok: false, error: 'token ops salah' });
     const now = Date.now();
     let dead = 0; let expired = 0; let valid = 0; let noToken = 0;
+    const validLabels = [];
     for (const a of pool.accounts) {
       if (!a) continue;
       if (a.dead) { dead++; continue; }
       const exp = Number(a.expiresAtMs || 0);
       if (!a.accessToken) noToken++;
-      else if (exp && exp - now > 5 * 60 * 1000) valid++;
+      else if (exp && exp - now > 5 * 60 * 1000) { valid++; validLabels.push(String(a.label || a.email)); }
       else expired++;
     }
     return send(res, 200, {
       ok: true,
       total: pool.accounts.length,
       dead, expired, valid, noToken,
+      validLabels: validLabels.slice(0, 40),
       currentIndex: pool.currentIndex,
       currentLabel: state.accounts.currentLabel,
       leaseCount: pool.leaseCount(),
