@@ -523,10 +523,13 @@ async function deliverTurn(chatId, text) {
     } catch (e) {
       log('relay frame gagal: ' + String((e && e.message) || e).slice(0, 120));
     }
-    // Rekaman sesi browsing dikirim setelah giliran selesai.
+    // Rekaman sesi browsing dikirim setelah giliran selesai. Ada jeda supaya
+    // frame terakhir yang ditulis agen sempat masuk ke buffer.
     try {
+      await new Promise((r) => setTimeout(r, 25000));
       const rec = await publishRecording(chatId);
       if (rec.ok) log('rekaman browsing terkirim: ' + rec.kind + ' (' + rec.frames + ' frame)');
+      else log('rekaman belum terbit: ' + (rec.reason || 'tidak diketahui'));
     } catch (e) {
       log('gagal terbit rekaman: ' + String((e && e.message) || e).slice(0, 120));
     }
@@ -706,7 +709,7 @@ async function handleCallbackQuery(update) {
     }
     if (data === 'gb:record') {
       const rec = await publishRecording(chatId);
-      if (!rec.ok) await say('Belum ada rekaman browsing untuk sesi ini.');
+      if (!rec.ok) await say('Belum ada rekaman browsing untuk sesi ini (' + (rec.reason || 'kosong') + ').');
       return;
     }
     const act = await liveChat.onAction(chatId, data);
