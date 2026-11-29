@@ -177,8 +177,8 @@ export class MiniMaxCloud {
     return this.req({ method: 'GET', path: '/minimax-cloud/api/v1/session/' + encodeURIComponent(sid) + '/message', query: { limit, before, include_attachment_read_urls: 'false' }, token });
   }
   // Kirim pesan; SSE. Return { text, streamed, turnId, rawFrames }.
-  async postMessage(sid, content, { sender = {}, token, timeoutMs = 900000 } = {}) {
-    const raw = JSON.stringify({
+  async postMessage(sid, content, { sender = {}, token, timeoutMs = 900000, attachments } = {}) {
+    const body = {
       content,
       sender: {
         session_id: sid,
@@ -186,7 +186,10 @@ export class MiniMaxCloud {
         agent_name: sender.agent_name || 'gibran-bot',
         title: sender.title || 'telegram',
       },
-    });
+    };
+    // Lampiran (mis. voice note) dikirim sebagai attachments[] pada body.
+    if (Array.isArray(attachments) && attachments.length) body.attachments = attachments;
+    const raw = JSON.stringify(body);
     const url = new URL(this.base + '/minimax-cloud/api/v1/session/' + encodeURIComponent(sid) + '/message');
     url.searchParams.set('client', 'desktop');
     const tok = token || await this.getAccessToken();

@@ -31,8 +31,7 @@ const btn = (text, callback_data) => ({ text, callback_data });
 export const MAIN_MENU = [
   [btn('Cari lowongan', CB_SCAN), btn('Feed', CB_FEED)],
   [btn('CV saya', CB_CV), btn('Apply', CB_APPLY)],
-  [btn('Status', CB_STATUS), btn('Browser live', CB_BROWSER)],
-  [btn('Mode', CB_MODE_MENU)],
+  [btn('Status', CB_STATUS), btn('Browser live', CB_BROWSER), btn('Mode', CB_MODE_MENU)],
 ];
 
 export const APPLY_CONFIRM = [

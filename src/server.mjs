@@ -17,6 +17,7 @@ import {
   sendMessage, editMessageText, sendChatAction, getMe, setWebhook, getWebhookInfo,
   sendPhoto, sendDocument, answerCallbackQuery, setMyCommands, deleteMessage,
   sendVideo, sendMediaGroup,
+  getFile as telegramGetFile, downloadFile as telegramDownloadFile,
 } from './telegram.mjs';
 import { api as cloudApi, createSession as cloudCreateSession, postMessage as cloudPost, listMessages as cloudListMessages, ERR, cloud as cloudClient } from './minimax.mjs';
 import { buildContextBundle } from './context.mjs';
@@ -44,6 +45,11 @@ import { listSaved, saveItem } from './saved.mjs';
 import { listIdeas } from './ideas.mjs';
 import { listTasks, addTask, removeTask, toggleTask, runDueTasks, describeTask } from './tasks.mjs';
 import { listOutbox } from './mailer.mjs';
+import { listSessions, sessionSummary, resetSession, clearResetRequest } from './sessions.mjs';
+import { readMemory, appendMemory, clearMemory, memoryBlock } from './memory.mjs';
+import { registerNode, listNodes, renameNode, unpairNode } from './nodes.mjs';
+import { voiceInstruction } from './voice.mjs';
+import { uploadAttachment, attachmentBody } from './cloud-upload.mjs';
 import { LiveChat, liveKeyboard, encodeVideo } from './browser-live.mjs';
 
 const CONTEXT = buildContextBundle();
@@ -410,7 +416,7 @@ async function cloudTurn(chatId, text) {
     setChatLease(key, { label, sessionId: sid, agentId: acc.agentId, owner: label, mode: 'cloud' });
   }
   const content = first
-    ? CONTEXT + '\n\n' + userContextBlock(key) + '\n\n---\n\n# PESAN PENGGUNA PERTAMA (Telegram)\n\n' + text
+    ? CONTEXT + '\n\n' + userContextBlock(key) + '\n\n' + memoryBlock(key) + '\n\n---\n\n# PESAN PENGGUNA PERTAMA (Telegram)\n\n' + text
     : text;
   let reply = '';
   let path = 'direct';
@@ -616,6 +622,9 @@ const BOT_COMMANDS = [
   { command: 'saved', description: 'Lowongan tersimpan' },
   { command: 'ideas', description: 'Ide lowongan' },
   { command: 'task', description: 'Task terjadwal' },
+  { command: 'sessions', description: 'Sesi aktif dan akunnya' },
+  { command: 'memory', description: 'Memori profil saya' },
+  { command: 'nodes', description: 'Perangkat terhubung' },
   { command: 'mode', description: 'Mode kirim lamaran' },
   { command: 'stop', description: 'Hentikan aksi yang sedang jalan' },
 ];
@@ -769,6 +778,72 @@ async function handleCommand(msg) {
     await sendMessage(chatId, 'Selesai. Aksi browser yang sedang jalan saya hentikan.');
     return true;
   }
+  if (cmd === '/sessions' || cmd === '/sesi') {
+    const list = listSessions(key);
+    const ringkas = sessionSummary(key);
+    const detail = list.length
+      ? list.slice(0, 5).map((s, i) => (i + 1) + '. ' + (s.accountLabel || 'akun tanpa label')
+        + ' | giliran ' + s.turns).join('\n')
+      : '';
+    await sendMessage(chatId, ringkas + (detail ? '\n\n' + detail : '')
+      + '\n\nMulai sesi baru: /reset');
+    return true;
+  }
+  if (cmd === '/reset') {
+    resetSession(key);
+    clearResetRequest(key);
+    await sendMessage(chatId, 'Sesi ditandai untuk dibuat ulang. Giliran berikutnya memakai sesi baru, dan konteks lamamu tetap dibawa lewat ringkasan.');
+    return true;
+  }
+  if (cmd === '/memory' || cmd === '/ingat') {
+    const bagian = rest.trim().split(/\s+/);
+    const sub = (bagian[0] || '').toLowerCase();
+    if (sub === 'add' || sub === 'tambah') {
+      const isi = bagian.slice(1).join(' ').trim();
+      if (!isi) { await sendMessage(chatId, 'Format: /memory add <catatan>'); return true; }
+      appendMemory(key, isi);
+      await sendMessage(chatId, 'Tersimpan di memori. Isi sekarang:\n' + readMemory(key).slice(0, 800));
+      return true;
+    }
+    if (sub === 'clear' || sub === 'hapus') {
+      clearMemory(key);
+      await sendMessage(chatId, 'Memori dikosongkan.');
+      return true;
+    }
+    const isi = readMemory(key).trim();
+    await sendMessage(chatId, isi ? ('Memori kamu:\n' + isi.slice(0, 1200))
+      : 'Memori masih kosong. Tambah: /memory add <catatan>');
+    return true;
+  }
+  if (cmd === '/nodes' || cmd === '/node') {
+    const bagian = rest.trim().split(/\s+/).filter(Boolean);
+    const sub = (bagian[0] || '').toLowerCase();
+    if (sub === 'add' || sub === 'tambah') {
+      const nama = bagian.slice(1).join(' ') || 'Perangkat saya';
+      const node = registerNode(key, { name: nama });
+      await sendMessage(chatId, 'Perangkat terdaftar: ' + node.name + '\nID: ' + node.id
+        + '\n\nToken pairing (simpan baik-baik, hanya muncul di sini):\n' + node.token);
+      return true;
+    }
+    if ((sub === 'rename' || sub === 'ganti') && bagian[1] && bagian[2]) {
+      const res = renameNode(key, bagian[1], bagian.slice(2).join(' '));
+      await sendMessage(chatId, res && res.ok ? 'Nama perangkat diubah.' : 'Gagal: perangkat tidak ditemukan.');
+      return true;
+    }
+    if ((sub === 'remove' || sub === 'hapus' || sub === 'unpair') && bagian[1]) {
+      const res = unpairNode(key, bagian[1]);
+      await sendMessage(chatId, res && res.ok ? 'Perangkat dilepas.' : 'Gagal: perangkat tidak ditemukan.');
+      return true;
+    }
+    const list = listNodes(key);
+    if (!list.length) {
+      await sendMessage(chatId, 'Belum ada perangkat terdaftar. Tambah: /nodes add <nama>');
+      return true;
+    }
+    const lines = list.map((n, i) => (i + 1) + '. ' + (n.name || n.id) + ' | ' + (n.online ? 'online' : 'offline') + ' | ' + n.id);
+    await sendMessage(chatId, 'Perangkat kamu:\n' + lines.join('\n'));
+    return true;
+  }
   const prompts = {
     '/resume': PROMPT_CV,
     '/scan': PROMPT_SCAN,
@@ -892,11 +967,57 @@ async function handleCallbackQuery(update) {
   log('callback tidak dikenal: ' + data);
 }
 
+// Voice note Telegram -> unduh -> unggah ke workspace agen -> transkripsi.
+// Sesi transkripsi dibuat terpisah supaya sesi utama user tetap bersih.
+async function handleVoiceNote(msg) {
+  const chatId = msg.chat && msg.chat.id;
+  const fileId = (msg.voice && msg.voice.file_id) || (msg.audio && msg.audio.file_id);
+  if (!chatId || !fileId) return;
+  const key = String(chatId);
+  try {
+    await sendChatAction(chatId, 'typing');
+    const info = await telegramGetFile(fileId);
+    const path = info && info.file_path;
+    if (!path) throw new Error('file_path tidak ada');
+    const dl = await telegramDownloadFile(path);
+    const lease = leaseForChat(key);
+    const label = (lease && lease.label) || (currentAccount() || {}).label;
+    if (!label) throw new Error('belum ada akun aktif');
+    const token = await tokenForLabel(label);
+    const mime = (msg.voice && msg.voice.mime_type) || 'audio/ogg';
+    const fileName = 'voice-' + Date.now() + (String(mime).includes('mpeg') ? '.mp3' : '.ogg');
+    const up = await uploadAttachment(dl.buffer, { fileName, mimeType: mime, token });
+    const agentId = await agentIdForLabel(label);
+    const sid = await cloudCreateSession(agentId, 'voice-' + Date.now(), token);
+    const res = await cloudPost(sid,
+      'Transkripsikan audio ini ke Bahasa Indonesia. Balas HANYA teks hasil transkripsi, tanpa penjelasan tambahan.',
+      { token, sender: { agent_name: agentId }, attachments: [attachmentBody(up)] });
+    const transcript = String((res && res.text) || '').trim();
+    if (!transcript) throw new Error('transkripsi kosong');
+    const ins = await voiceInstruction(key, {
+      transcriber: async () => transcript,
+      mimeType: mime,
+      filename: fileName,
+      caption: String((msg.voice && msg.voice.caption) || ''),
+    });
+    if (!ins.ok) throw new Error(ins.reason || 'transkripsi gagal');
+    await deliverTurn(key, ins.prompt);
+  } catch (e) {
+    log('voice note gagal: ' + String((e && e.message) || e).slice(0, 160));
+    try {
+      await sendMessage(chatId, 'Voice note belum bisa diproses: '
+        + String((e && e.message) || e).slice(0, 160)
+        + '\n\nKirim instruksinya sebagai teks ya, hasilnya sama.');
+    } catch { /* abaikan */ }
+  }
+}
+
 async function handleUpdate(update) {
   log('update diterima, message=' + !!(update && update.message) + ' callback=' + !!(update && update.callback_query));
   if (update && update.callback_query) return handleCallbackQuery(update);
   if (!update || !update.message) return;
   const msg = update.message;
+  if (msg && (msg.voice || msg.audio)) { await handleVoiceNote(msg); return; }
   if (await handleCommand(msg)) return;
   if (CFG.mode === 'cloud-agent') return handleCloudAgent(msg);
   return handleRuntimeLocal(msg);

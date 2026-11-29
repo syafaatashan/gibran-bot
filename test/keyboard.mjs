@@ -97,11 +97,11 @@ try {
 
   uji('layout menu utama sesuai', () => {
     assert.equal(MAIN_MENU.length, 3, 'menu utama harus 3 baris');
-    assert.deepEqual(MAIN_MENU.map((r) => r.length), [2, 2, 2]);
+    assert.deepEqual(MAIN_MENU.map((r) => r.length), [2, 2, 3]);
     assert.deepEqual(MAIN_MENU.map((r) => r.map((b) => b.text)), [
-      ['Cari lowongan', 'CV saya'],
-      ['Apply', 'Status'],
-      ['Browser live', 'Mode'],
+      ['Cari lowongan', 'Feed'],
+      ['CV saya', 'Apply'],
+      ['Status', 'Browser live', 'Mode'],
     ]);
   });
 

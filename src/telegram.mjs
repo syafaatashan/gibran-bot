@@ -68,6 +68,23 @@ export async function getMe() {
   return j.result;
 }
 
+// Metadata file Telegram (voice note, dokumen, foto).
+export async function getFile(fileId) {
+  const res = await fetch(apiUrl('getFile?file_id=' + encodeURIComponent(String(fileId || ''))));
+  const j = await res.json().catch(() => ({}));
+  if (!j.ok) throw new Error('getFile gagal: ' + JSON.stringify(j).slice(0, 160));
+  return j.result;
+}
+
+// Unduh isi file Telegram sebagai buffer.
+export async function downloadFile(filePath) {
+  const url = 'https://api.telegram.org/file/bot' + CFG.telegram.token + '/' + String(filePath || '');
+  const res = await fetch(url);
+  if (!res.ok) throw new Error('unduh file gagal: HTTP ' + res.status);
+  const buffer = Buffer.from(await res.arrayBuffer());
+  return { buffer, size: buffer.length };
+}
+
 export async function sendMessage(chatId, text, extra) {
   const opt = Object.assign({}, extra || {});
   delete opt.keyboard;

@@ -55,17 +55,36 @@ const outA = await postMessage(sid, 'Simpan kode ini untuk pengujian dan sebutka
 check('RC1 turn pertama dijawab', !!(outA && outA.text), String((outA && outA.text) || '').slice(0, 90));
 
 // Paksa lease ke akun lain; sesi tetap milik akun pertama.
-const otherAcc = pool.accounts.find((a) => !a.dead && (a.label || a.email) !== acc.label);
-const other = otherAcc.label || otherAcc.email;
-setChatLease('rot-chat', { label: other, sessionId: sid, owner: acc.label });
+// CATATAN: refresh token OAuth itu sekali-pakai. Akun yang refresh-nya
+// sudah habis harus dilewati, kalau tidak ujinya salah menilai (invalid_grant
+// bukan error ownership).
+let other = '';
+let otherTok = null;
+let lastTokErr = null;
+for (const cand of pool.accounts) {
+  if (!cand || cand.dead) continue;
+  const lab = cand.label || cand.email;
+  if (!lab || lab === acc.label) continue;
+  try {
+    otherTok = await pool.tokenFor(lab);
+    other = lab;
+    break;
+  } catch (e) { lastTokErr = e; }
+}
 
-let ownErr = null;
-try {
-  const tok = await pool.tokenFor(other);
-  await postMessage(sid, 'halo', { token: tok, sender: { agent_name: await pool.agentIdFor(other) } });
-} catch (e) { ownErr = e; }
-check('RC2 error ownership terdeteksi', !!ownErr && ownErr.kind === ERR.OWNERSHIP,
-  ownErr ? (String(ownErr.kind) + ' | ' + String(ownErr.message || '').slice(0, 150)) : 'tidak ada error');
+if (!other) {
+  check('RC2 error ownership terdeteksi', false,
+    'tidak ada akun lain dengan token valid: '
+    + String((lastTokErr && lastTokErr.message) || '').slice(0, 120));
+} else {
+  setChatLease('rot-chat', { label: other, sessionId: sid, owner: acc.label });
+  let ownErr = null;
+  try {
+    await postMessage(sid, 'halo', { token: otherTok, sender: { agent_name: await pool.agentIdFor(other) } });
+  } catch (e) { ownErr = e; }
+  check('RC2 error ownership terdeteksi', !!ownErr && ownErr.kind === ERR.OWNERSHIP,
+    ownErr ? (String(ownErr.kind) + ' | ' + String(ownErr.message || '').slice(0, 150)) : 'tidak ada error');
+}
 
 // Histori harus terbaca dari akun OWNER.
 const ownerTok = await pool.tokenFor(acc.label);
