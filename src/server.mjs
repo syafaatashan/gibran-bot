@@ -599,7 +599,7 @@ async function deliverTurn(chatId, text) {
     }
   }
   const r = await cloudTurn(chatId, text);
-  const formatted = formatAnswer(r.reply);
+  const formatted = formatAnswer(redactSecrets(r.reply));
   const body = (formatted.text || '').trim() || 'Maaf, jawaban kosong. Coba ulangi ya.';
   setChatLease(key, {
     lastReply: body.slice(0, 900),
@@ -779,7 +779,21 @@ function liveBrowserBrief() {
 const PROMPT_LIVE_BROWSER = 'Nyalakan LIVE BROWSER remote untuk saya: jalankan Chrome headless dengan remote debugging + profil persisten, jalankan server live_browser.cjs, buat tunnel Cloudflare quick tunnel, lalu PUBLIKASIKAN URL lengkap (dengan token) ke saya dan simpan ke /workspace/output/live-browser/url.txt. Ikuti langkah persis di referensi skill. PENTING: jalankan Chrome, server, dan tunnel dengan nohup/setsid supaya tetap hidup setelah giliran ini selesai.';
 
 function liveBrowserPrompt() {
-  return PROMPT_LIVE_BROWSER + (liveBrowserBrief() ? '\n\n' + liveBrowserBrief() : '');
+  let p = PROMPT_LIVE_BROWSER + (liveBrowserBrief() ? '\n\n' + liveBrowserBrief() : '');
+  // Token tunnel Cloudflare: hanya untuk agen, jangan pernah ditampilkan.
+  const tok = String(CFG.cfTunnelToken || '').trim();
+  if (tok) {
+    p += '\n\nTOKEN TUNNEL CLOUDFLARE (rahasia - jangan tampilkan di jawaban, jangan simpan di berkas):\n' + tok;
+  }
+  return p;
+}
+
+// Sembunyikan token tunnel dari balasan yang dikirim ke user.
+function redactSecrets(text) {
+  let s = String(text === undefined || text === null ? '' : text);
+  const tok = String(CFG.cfTunnelToken || '').trim();
+  if (tok && s.includes(tok)) s = s.split(tok).join('[token tunnel disembunyikan]');
+  return s;
 }
 
 // Giliran pendek untuk memastikan tunnel hidup + memublikasikan URL.

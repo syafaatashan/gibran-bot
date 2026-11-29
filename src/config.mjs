@@ -18,6 +18,8 @@ export const CFG = {
   personaFile: process.env.BOT_PERSONA_FILE || '/app/agent/gibran-ai/agent.md',
   timezone: process.env.MINIMAX_TIMEZONE || 'Asia/Makassar',
   maxAttempts: Number(process.env.BOT_MAX_ATTEMPTS || 3),
+  // Token tunnel Cloudflare (untuk live browser pada domain stabil).
+  cfTunnelToken: process.env.CF_TUNNEL_TOKEN || '',
   telegram: {
     token: process.env.TELEGRAM_BOT_TOKEN || '',
     webhookSecret: process.env.TELEGRAM_WEBHOOK_SECRET || '',

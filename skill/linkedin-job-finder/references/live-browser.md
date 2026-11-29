@@ -43,19 +43,25 @@ menolak browser headless. Kalau challenge tetap muncul, JANGAN memaksa:Continue
 laporkan ke user (dia bisa solving lewat panel live) dan pindah ke sumber lowongan
 lain.
 
-### 2.2 tunnel publik (Cloudflare quick tunnel)
+### 2.2 tunnel publik (Cloudflare Tunnel bernama - domain STABIL)
+
+Host tetap: **https://live.ashan.my.id** (CNAME ke tunnel `live-browser`), tunnel
+mengarah ke `http://127.0.0.1:7801` di sandbox ini. Pakai TOKEN TUNNEL CLOUDFLARE
+dari prompt - JANGAN tampilkan di jawabanmu, jangan simpan ke berkas, jangan
+cetak ke log.
 
 ```bash
 if [ ! -x /tmp/cloudflared ]; then
   curl -fsSL -o /tmp/cloudflared https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
   chmod +x /tmp/cloudflared
 fi
-setsid nohup /tmp/cloudflared tunnel --url http://127.0.0.1:7801 --no-autoupdate > /tmp/cf.log 2>&1 &
-sleep 12
-grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' /tmp/cf.log | head -1
+setsid nohup /tmp/cloudflared tunnel --no-autoupdate run --token "$TUNNEL_TOKEN" > /tmp/cf.log 2>&1 &
+sleep 10
+tail -3 /tmp/cf.log
 ```
 
-Host tunnel berubah tiap restart; URL+token disimpan supaya user dan bot tahu.
+Tunnel bernama => hostname TETAP. Tidak ada lagi URL acak yang berubah tiap restart.
+Kalau `cloudflared` gagal start, cek `tail -20 /tmp/cf.log` lalu ulangi sekali.
 
 ### 2.3 jalankan server + publikasikan URL
 
@@ -69,7 +75,7 @@ setsid nohup node /workspace/live_browser.cjs --cdp http://127.0.0.1:9222 --port
   --token "$TOKEN" --out /workspace/output/live-browser --url https://www.linkedin.com/feed/ \
   > /tmp/live_browser.log 2>&1 &
 sleep 4
-PUBLIC="$(grep -o 'https://[a-z0-9-]*\.trycloudflare\.com' /tmp/cf.log | head -1)"
+PUBLIC="https://live.ashan.my.id"
 echo "$PUBLIC/?t=$TOKEN" > /workspace/output/live-browser/url.txt
 cat /workspace/output/live-browser/url.txt
 ```
@@ -80,7 +86,8 @@ Tulis **URL lengkap dengan token** ke chat user (bukan hanya host), lalu jelaska
 Anda memegang kendali - mouse, keyboard, scroll, navigasi, tab; Ctrl+C menyalin,
 Ctrl+V menempel; simpan tautannya karena token adalah kredensialnya; sesi hanya
 menerima satu Remote Controller; sandbox bisa didaur ulang setelah idle, jadi minta
-"hidupkan lagi browser live-nya" kalau mati.
+"hidupkan lagi browser live-nya" kalau mati. URL-nya tetap (live.ashan.my.id) -
+cukup klik ulang kalau panelnya belum terbuka.
 
 ## Bagian 3 - sumber `live_browser.cjs` (salin utuh ke workspace)
 
