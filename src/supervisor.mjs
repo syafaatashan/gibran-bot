@@ -11,6 +11,7 @@ import { log } from './log.mjs';
 import { AccountPool } from './lib/account-pool.mjs';
 import { MiniMaxCloud, ERR } from './lib/minimax-client.mjs';
 import { SessionMigrator } from './lib/session-migrator.mjs';
+import { getProfile, assignStickyAccount, releaseAccount, isAccountUsableBy } from './users.mjs';
 
 const CHAIN_FILE = path.join(CFG.dataDir, 'accounts.json');
 const SEED_FILE = CFG.accountsSeedFile;
@@ -85,7 +86,47 @@ export async function agentIdForLabel(label) {
   return pool.agentIdFor(label);
 }
 
-export async function ensureAccount() {
+export async function ensureAccount(chatId) {
+  // Isolasi per user: kalau ada chatId, pakai/berikan akun KHUSUS user itu.
+  // Akun global (current) tidak boleh dipakai bersama antar user.
+  if (chatId) {
+    const key = String(chatId);
+    const prof = getProfile(key);
+    if (prof && prof.accountLabel) {
+      const owned = pool.accounts.find((a) => a && String(a.label || a.email || '') === String(prof.accountLabel));
+      if (owned && !owned.dead) {
+        try {
+          const token = await pool.tokenFor(owned.label || owned.email);
+          const agentId = await pool.agentIdFor(owned.label || owned.email);
+          state.accounts.currentIndex = pool.accounts.indexOf(owned);
+          state.accounts.currentLabel = owned.label || owned.email;
+          saveStore();
+          return { label: owned.label || owned.email, agentId, accessToken: token, account: owned };
+        } catch (e) {
+          owned.dead = true;
+          owned.deadReason = 'invalid_grant';
+          owned.owner = '';
+          pool.persist();
+          try { releaseAccount(key, prof.accountLabel); } catch { /* abaikan */ }
+        }
+      } else if (owned) {
+        try { releaseAccount(key, prof.accountLabel); } catch { /* abaikan */ }
+      }
+    }
+    try {
+      const sticky = await assignStickyAccount(key, { pool });
+      const token = await pool.tokenFor(sticky.label);
+      const owned = pool.accounts.find((a) => a && String(a.label || a.email || '') === String(sticky.label));
+      if (owned) owned.owner = key;
+      pool.persist();
+      state.accounts.currentIndex = pool.accounts.indexOf(owned);
+      state.accounts.currentLabel = sticky.label;
+      saveStore();
+      return { label: sticky.label, agentId: sticky.agentId, accessToken: token, account: owned };
+    } catch (e) {
+      log('gagal assign akun sticky: ' + String((e && e.message) || e).slice(0, 120));
+    }
+  }
   // Self-healing: token bisa ditolak虽然 belum kedaluwarsa (mis. sudah dipakai
   // runtime lain). Coba paksa refresh; kalau invalid_grant -> tandai dead & rotasi.
   for (let attempt = 0; attempt < 25; attempt++) {
@@ -125,9 +166,11 @@ export async function ensureAccount() {
   throw new Error('tidak ada akun yang bisa dipakai');
 }
 
-export async function rotateRobust(targetIndex) {
+export async function rotateRobust(targetIndex, opts = {}) {
   const n = pool.size();
   if (!n) throw new Error('chain akun kosong');
+  // Isolasi per user: akun milik user lain TIDAK boleh dipakai.
+  const ownerChatId = opts && opts.ownerChatId ? String(opts.ownerChatId) : '';
   const start = (typeof targetIndex === 'number' && targetIndex >= 0)
     ? targetIndex % n
     : (pool.currentIndex + 1 + n) % n;
@@ -136,6 +179,7 @@ export async function rotateRobust(targetIndex) {
     const idx = (start + i) % n;
     const acc = pool.accounts[idx];
     if (!acc || acc.dead) continue;
+    if (!isAccountUsableBy(acc, ownerChatId)) continue;
     const label = acc.label || acc.email;
     scanned++;
     if (scanned % 25 === 0) log('memindai kredit akun: ' + scanned + ' (' + label + ')');
@@ -151,6 +195,8 @@ export async function rotateRobust(targetIndex) {
         state.accounts.currentIndex = idx;
         state.accounts.currentLabel = label;
         state.accounts.rotatedAt = Date.now();
+        // Akun ini jadi milik user yang sedang dilayani.
+        if (ownerChatId) acc.owner = ownerChatId;
         pool.persist();
         saveStore();
         log('rotasi akun -> ' + label + ' (kredit ' + Math.round(c.remaining) + ')');
@@ -167,8 +213,18 @@ export async function rotateRobust(targetIndex) {
   throw new Error('tidak ada akun dengan kredit');
 }
 
-export async function handleCreditExhausted() {
-  const acc = currentAccount();
+export async function handleCreditExhausted(chatId) {
+  // Kalau ada chatId, pakai akun user itu (bukan akun global).
+  let acc = currentAccount();
+  if (chatId) {
+    try {
+      const p = getProfile(String(chatId));
+      if (p && p.accountLabel) {
+        const own = pool.accounts.find((a) => a && String(a.label || a.email || '') === String(p.accountLabel));
+        if (own) acc = own;
+      }
+    } catch { /* abaikan */ }
+  }
   if (acc) {
     try {
       const claim = await pool.claimCheckin(acc.label || acc.email);
@@ -179,7 +235,7 @@ export async function handleCreditExhausted() {
     }
   }
   try {
-    const r = await rotateRobust();
+    const r = await rotateRobust(undefined, { ownerChatId: chatId || '' });
     return { action: 'rotated', label: r.label };
   } catch (e) {
     return { action: 'rotate-failed', error: String(e.message || e).slice(0, 200) };

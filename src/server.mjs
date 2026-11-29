@@ -309,7 +309,7 @@ async function handleRuntimeLocal(msg) {
       if (!result.creditError && !result.authError) break;
       if (result.creditError) {
         log('turn gagal karena kredit (percobaan ' + attempt + ')');
-        const act = await handleCreditExhausted();
+        const act = await handleCreditExhausted(key);
         log('supervisor: ' + act.action + (act.label ? ' -> ' + act.label : ''));
         if (act.action === 'rotated' || act.action === 'rotate-failed') {
           const brief = buildContextBrief(sessionId);
@@ -372,13 +372,14 @@ async function cloudTurn(chatId, text) {
   let first = false;
   let token = null;
   if (!label || !sid) {
-    // Akun sticky per user: memisahkan memori agen antar pengguna.
+    // Akun per user: ensureAccount(chatId) memakai/berikan akun sticky milik
+    // user itu saja, jadi memori, drive, dan sesi tiap user tidak bercampur.
     let acc = null;
     try {
-      const sticky = await assignStickyAccount(key, { pool });
-      acc = { label: sticky.label, agentId: sticky.agentId, accessToken: await tokenForLabel(sticky.label) };
+      const own = await ensureAccount(key);
+      acc = { label: own.label, agentId: own.agentId, accessToken: own.accessToken };
     } catch (e) {
-      log('gagal ambil akun sticky: ' + String((e && e.message) || e).slice(0, 120));
+      log('gagal ambil akun user: ' + String((e && e.message) || e).slice(0, 120));
     }
     if (!acc) {
       const fb = await ensureAccount();
@@ -464,7 +465,9 @@ async function cloudTurn(chatId, text) {
     if (!reply) {
       // Kalau rotasi sudah dilakukan di atas (kredit habis), pakai akun itu
       // sebagai target migrasi - jangan rotasi lagi, satu akun jadi terbuang.
-      const next = rotatedLabel ? { label: rotatedLabel } : await rotateRobust();
+      const next = rotatedLabel
+        ? { label: rotatedLabel }
+        : await rotateRobust(undefined, { ownerChatId: key });
       const r = await migrateChatContext(key, label, next.label, content, CONTEXT);
       reply = (r && r.reply) || '';
       path = 'migrated';

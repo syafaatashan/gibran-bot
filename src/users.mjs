@@ -17,6 +17,24 @@ export { listProfiles };
 // Template profil default (dipakai users.mjs dan user-store.mjs).
 export const DEFAULT_PROFILE = PROFILE_DEFAULTS;
 
+// Referensi pool aktif: dipakai untuk menandai kepemilikan akun per user.
+let poolRef = null;
+// Aturan akses akun: akun milik user lain TIDAK boleh dipakai.
+export function isAccountUsableBy(acc, ownerChatId) {
+  if (!acc || acc.dead) return false;
+  const owner = String(acc.owner || '');
+  if (!owner) return true;
+  if (!ownerChatId) return false;
+  return owner === String(ownerChatId);
+}
+
+export function setPool(pool) {
+  if (pool && Array.isArray(pool.accounts)) poolRef = pool;
+}
+function poolRefs() {
+  return poolRef && Array.isArray(poolRef.accounts) ? poolRef.accounts : [];
+}
+
 // Mode apply yang sah.
 export const MODES = Object.freeze(['confirm', 'auto']);
 
@@ -88,6 +106,7 @@ export async function assignStickyAccount(chatId, opts = {}) {
   if (!pool || !Array.isArray(pool.accounts) || !pool.accounts.length) {
     throw new Error('pool akun tidak tersedia untuk penugasan akun sticky');
   }
+  setPool(pool);
   const key = String(chatId === undefined || chatId === null ? '' : chatId).trim();
   if (!key) throw new Error('chatId wajib');
   const reserveFrom = Number.isFinite(Number(opts.reserveFrom))
@@ -107,6 +126,11 @@ export async function assignStickyAccount(chatId, opts = {}) {
   }
 
   const used = reservedLabelSet();
+  // Akun yang sudah ditag-owner oleh user lain juga dianggap terpakai,
+  // walau profilnya belum tercatat (mis. setelah restart container).
+  for (const acc of pool.accounts) {
+    if (acc && acc.owner) used.add(String(acc.label || acc.email || '').trim());
+  }
   // Kalau pool lebih kecil dari ambang reservasi, pakai seluruh pool
   // (jangan gagal total - lebih baik berbagi akun daripada chat mati).
   const start = reserveFrom < pool.accounts.length ? reserveFrom : 0;
@@ -116,7 +140,10 @@ export async function assignStickyAccount(chatId, opts = {}) {
     const label = String(acc.label || acc.email || '').trim();
     if (!label || used.has(label)) continue;
     const reserved = Array.from(new Set((prof.reservedAccounts || []).concat([label])));
+    // Tandai kepemilikan di pool: akun ini milik user ini, tidak boleh dipakai user lain.
+    acc.owner = key;
     saveProfile(key, { accountLabel: label, reservedAccounts: reserved });
+    try { pool.persist(); } catch { /* abaikan */ }
     return { label, agentId: await agentIdFor(pool, label) };
   }
   throw new Error(
@@ -133,6 +160,13 @@ export function releaseAccount(chatId, label) {
   const reserved = (prof.reservedAccounts || []).filter((x) => String(x) !== l);
   const patch = { reservedAccounts: reserved };
   if (String(prof.accountLabel) === l) patch.accountLabel = '';
+  // Lepas tag kepemilikan di pool supaya akun bisa dipakai user lain.
+  for (const acc of poolRefs()) {
+    if (acc && String(acc.label || acc.email || '') === l && String(acc.owner || '') === String(chatId)) {
+      acc.owner = '';
+    }
+  }
+  try { poolRef && poolRef.persist(); } catch { /* abaikan */ }
   return saveProfile(chatId, patch);
 }
 
