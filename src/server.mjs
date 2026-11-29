@@ -458,19 +458,30 @@ async function cloudTurn(chatId, text) {
       }
       return { reply, path, label, sid, token: tok2 };
     }
-    if (kind !== ERR.OWNERSHIP && kind !== ERR.CREDIT && kind !== ERR.AUTH && kind !== ERR.SESSION_BUSY) throw e;
-    log('turn gagal (' + kind + ') -> check-in / rotasi / migrasi konteks');
+    // Sesi lama bisa ditolak API dengan pesan misleading ("content or
+    // attachments is required") walau isinya ada. Kode 1406010011 = invalid_params.
+    const invalidParams = kind === ERR.HTTP
+      && /1406010011|content or attachments is required/i.test(String((e && e.message) || ''));
+    if (kind !== ERR.OWNERSHIP && kind !== ERR.CREDIT && kind !== ERR.AUTH
+      && kind !== ERR.SESSION_BUSY && !invalidParams) throw e;
+    log('turn gagal (' + (invalidParams ? 'invalid_params' : kind) + ') -> check-in / rotasi / migrasi konteks');
     let rotatedLabel = '';
-    // Sesi macet (turn lama masih jalan / sesi dari deploy sebelumnya):
-    // buat sesi BARU di akun yang sama dan pindahkan konteks. Akun tidak
-    // perlu diganti, jadi tidak ada rotasi kredit.
-    if (kind === ERR.SESSION_BUSY) {
-      const r = await migrateChatContext(key, label, label, content, CONTEXT);
-      reply = (r && r.reply) || '';
-      path = 'resumed';
-      log('sesi tidak idle -> sesi baru ' + r.newSessionId + ' di ' + label
-        + ' (' + r.exportedCount + ' pesan, brief ' + r.briefChars + ' char)');
-      try { await cloudApi('/minimax-cloud/api/v1/session/' + encodeURIComponent(sid) + '/archive', { method: 'POST', token: await tokenForLabel(label) }); } catch { /* abaikan */ }
+    let migrated = false;
+    // Sesi macet (turn lama masih jalan / sesi dari deploy sebelumnya) atau
+    // sesi ditolak API: buat sesi BARU di akun yang sama dan pindahkan
+    // konteks. Akun tidak perlu diganti, jadi tidak ada rotasi kredit.
+    if (kind === ERR.SESSION_BUSY || invalidParams) {
+      try {
+        const r = await migrateChatContext(key, label, label, content, CONTEXT);
+        reply = (r && r.reply) || '';
+        path = 'resumed';
+        migrated = true;
+        log('sesi tidak bisa dipakai -> sesi baru ' + r.newSessionId + ' di ' + label
+          + ' (' + r.exportedCount + ' pesan, brief ' + r.briefChars + ' char)');
+        try { await cloudApi('/minimax-cloud/api/v1/session/' + encodeURIComponent(sid) + '/archive', { method: 'POST', token: await tokenForLabel(label) }); } catch { /* abaikan */ }
+      } catch (e2) {
+        log('pemulihan sesi gagal: ' + String((e2 && e2.message) || e2).slice(0, 160));
+      }
     }
     // a) kredit habis -> klaim check-in harian lalu ulangi di akun yang sama
     if (kind === ERR.CREDIT) {
@@ -486,7 +497,9 @@ async function cloudTurn(chatId, text) {
       }
     }
     // b) masih gagal -> rotasi akun + pindahkan konteks (export -> sesi baru -> inject)
-    if (!reply) {
+    // Kalau sesi baru sudah dipakai (migrated), jangan rotasi akun lagi -
+    // memutar akun hanya untuk pesan yang sudah sampai ke sesi lain.
+    if (!reply && !migrated) {
       // Kalau rotasi sudah dilakukan di atas (kredit habis), pakai akun itu
       // sebagai target migrasi - jangan rotasi lagi, satu akun jadi terbuang.
       const next = rotatedLabel
@@ -1485,6 +1498,11 @@ async function runScheduledTask(userKey, task) {
   } catch (e) {
     log('scheduler: task [' + String(task && task.id) + '] user ' + key
       + ' gagal: ' + String((e && e.message) || e).slice(0, 160));
+    // User harus tahu task-nya gagal, bukan diam saja.
+    try {
+      await sendMessage(key, 'Task terjadwal gagal dijalankan: '
+        + String((e && e.message) || e).slice(0, 200));
+    } catch { /* abaikan */ }
     throw e;
   }
 }
