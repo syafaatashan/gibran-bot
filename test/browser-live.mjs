@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { LiveChat, liveKeyboard, zoneToXY, buildCaption, LB, VIEW } from '../src/browser-live.mjs';
+import { LiveChat, liveKeyboard, zoneToXY, buildCaption, encodeVideo, LB, VIEW } from '../src/browser-live.mjs';
+
+// PNG 1x1 valid untuk uji encoder (disimpan ber ekstensi .jpg, ffmpeg mendeteksi format).
+const PNG_1PX = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
 let cek = 0;
 async function uji(nama, fn) {
@@ -59,7 +62,7 @@ try {
     assert.equal(r.ok, true);
     assert.equal(sent.length, 1);
     assert.ok(sent[0].extra && sent[0].extra.reply_markup, 'keyboard tidak ikut');
-    assert.equal(sent[0].extra.reply_markboard || sent[0].extra.reply_markup.inline_keyboard.length, 6);
+    assert.equal(sent[0].extra.reply_markboard || sent[0].extra.reply_markup.inline_keyboard.length, 7);
   });
 
   await uji('frame lama dihapus agar chat tidak menumpuk', async () => {
@@ -101,6 +104,43 @@ try {
     assert.equal((await chat.onAction('1', LB.RELOAD)).action.type, 'reload');
   });
 
+
+  await uji('rekaman sesi menyimpan frame berurutan', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gibran-rec-'));
+    const chat = new LiveChat({
+      sendPhoto: async () => [],
+      sendMessage: async () => {},
+      deleteMessage: async () => true,
+      dataDir: dir,
+    });
+    const png = Buffer.from(PNG_1PX, 'base64');
+    await chat.recordFrame('55', png);
+    await chat.recordFrame('55', png);
+    const files = chat.recordingFiles('55');
+    assert.equal(files.length, 2, 'dua frame harus tersimpan');
+    assert.ok(/^frame_0001[.](jpg|png)$/.test(files[0]), 'nama frame pertama salah: ' + files[0]);
+    assert.ok(/^frame_0002[.](jpg|png)$/.test(files[1]), 'nama frame kedua salah: ' + files[1]);
+    await chat.clearRecording('55');
+    assert.equal(chat.recordingFiles('55').length, 0, 'rekaman tidak terhapus');
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* abaikan */ }
+  });
+
+  await uji('encodeVideo menyusun mp4 dari frame (ffmpeg)', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gibran-vid-'));
+    const png = Buffer.from(PNG_1PX, 'base64');
+    const names = [];
+    for (let i = 1; i <= 4; i++) {
+      const nm = 'frame_' + String(i).padStart(4, '0') + '.png';
+      names.push(nm);
+      fs.writeFileSync(path.join(dir, nm), png);
+    }
+    const out = path.join(dir, 'rekaman.mp4');
+    const ok = await encodeVideo(dir, names, out, { timeoutMs: 60000 });
+    assert.ok(ok, 'ffmpeg gagal menyusun video');
+    assert.ok(fs.existsSync(out), 'file mp4 tidak ada');
+    assert.ok(fs.statSync(out).size > 500, 'mp4 terlalu kecil');
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* abaikan */ }
+  });
   console.log('browser-live: ' + cek + ' pemeriksaan lolos');
 } finally {
   try { fs.rmSync(tmp, { recursive: true, force: true }); } catch { /* abaikan */ }

@@ -175,6 +175,38 @@ export async function sendDocument(chatId, source, filename, caption) {
 
 // jawab tombol inline
 // Hapus pesan bot sendiri (dipakai untuk menyingkirkan frame live yang lama).
+// Kirim video (rekaman browsing) ke chat.
+export async function sendVideo(chatId, buffer, filename, caption) {
+  const fields = { chat_id: chatId };
+  const cap = capCaption(caption);
+  if (cap) fields.caption = cap;
+  const buf = toBuffer(buffer);
+  return callMultipart('sendVideo', fields, {
+    field: 'video',
+    blob: new Blob([buf], { type: 'video/mp4' }),
+    filename: filename || 'video.mp4',
+  });
+}
+
+// Album beberapa foto sekaligus (galeri frame browsing).
+export async function sendMediaGroup(chatId, items) {
+  const list = Array.isArray(items) ? items : [];
+  if (!list.length) return [];
+  const fd = new FormData();
+  fd.append('chat_id', String(chatId));
+  const payload = [];
+  list.forEach((it, i) => {
+    const buf = toBuffer(it.buffer);
+    const name = it.filename || ('frame_' + String(i + 1).padStart(3, '0') + '.jpg');
+    fd.append('media', new Blob([buf], { type: 'image/jpeg' }), name);
+    payload.push({ type: 'photo', media: 'attach://media', caption: it.caption || undefined });
+  });
+  const res = await fetch(apiUrl('sendMediaGroup'), { method: 'POST', body: fd });
+  const j = await res.json().catch(() => ({}));
+  if (!j.ok) throw new Error('sendMediaGroup gagal: ' + JSON.stringify(j).slice(0, 200));
+  return j.result || [];
+}
+
 export async function deleteMessage(chatId, messageId) {
   try {
     await call('deleteMessage', { chat_id: chatId, message_id: messageId });

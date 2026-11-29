@@ -5,7 +5,7 @@ FROM node:24-bookworm-slim
 # chromium dipakai plugin browser-use bawaan MCode (bukan muse browser).
 RUN apt-get update && apt-get install -y --no-install-recommends \
         python3 make g++ ca-certificates curl util-linux procps tzdata \
-        chromium fonts-liberation fonts-noto-color-emoji \
+        chromium fonts-liberation fonts-noto-color-emoji ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
 # CLI resmi MiniMax Code (npm publik, MIT). Prebuild better-sqlite3 untuk Linux

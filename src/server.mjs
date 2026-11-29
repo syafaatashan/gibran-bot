@@ -1,5 +1,6 @@
 import http from 'node:http';
 import fs from 'node:fs';
+import { spawn } from 'node:child_process';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { CFG } from './config.mjs';
@@ -15,6 +16,7 @@ import { runExec } from './mcode.mjs';
 import {
   sendMessage, editMessageText, sendChatAction, getMe, setWebhook, getWebhookInfo,
   sendPhoto, sendDocument, answerCallbackQuery, setMyCommands, deleteMessage,
+  sendVideo, sendMediaGroup,
 } from './telegram.mjs';
 import { api as cloudApi, createSession as cloudCreateSession, postMessage as cloudPost, listMessages as cloudListMessages, ERR, cloud as cloudClient } from './minimax.mjs';
 import { buildContextBundle } from './context.mjs';
@@ -37,7 +39,7 @@ import { listProfiles, loadProfile } from './user-store.mjs';
 import { buildSearchPlan } from './linkedin/search.mjs';
 import { buildApplyPlan, buildApplyMessage, shouldStop } from './linkedin/apply.mjs';
 import * as orch from './orchestrator.mjs';
-import { LiveChat, liveKeyboard } from './browser-live.mjs';
+import { LiveChat, liveKeyboard, encodeVideo } from './browser-live.mjs';
 
 const CONTEXT = buildContextBundle();
 const busy = new Map();
@@ -58,7 +60,14 @@ const liveChat = new LiveChat({
 frameRelay.onFrame = async (chatId, frame, meta) => {
   try {
     const r = await liveChat.onFrame(chatId, frame, meta);
-    if (r && r.ok) log('frame live dikirim ke chat ' + chatId);
+    if (r && r.ok) {
+      log('frame live dikirim ke chat ' + chatId);
+      // Simpan frame untuk rekaman sesi (diputar ulang sebagai video).
+      try {
+        const buf = fs.readFileSync(frame.path);
+        await liveChat.recordFrame(chatId, buf);
+      } catch (e) { /* abaikan */ }
+    }
   } catch (e) {
     log('gagal kirim frame live: ' + String((e && e.message) || e).slice(0, 120));
   }
@@ -87,6 +96,42 @@ function chatByToken(token) {
     } catch { /* abaikan */ }
   }
   return null;
+}
+
+// Terbitkan rekaman browsing: video kalau ffmpeg ada, album foto kalau tidak.
+async function publishRecording(chatId) {
+  const key = String(chatId);
+  const files = liveChat.recordingFiles(key);
+  if (files.length < 2) return { ok: false, reason: 'frame belum cukup' };
+  const dir = liveChat.recordingDir(key);
+  const out = path.join(dir, 'rekaman.mp4');
+  const encoded = await encodeVideo(dir, files, out);
+  if (encoded) {
+    try {
+      await sendVideo(key, fs.readFileSync(out), 'rekaman-browsing.mp4',
+        'Rekaman browsing - ' + files.length + ' frame. Putar untuk melihat alur browsing.');
+      await liveChat.clearRecording(key);
+      return { ok: true, kind: 'video', frames: files.length };
+    } catch (e) {
+      log('gagal kirim rekaman video: ' + String((e && e.message) || e).slice(0, 120));
+    }
+  }
+  try {
+    const last = files.slice(-10);
+    const items = [];
+    for (const f of last) {
+      items.push({
+        buffer: fs.readFileSync(path.join(dir, f)),
+        filename: f,
+        caption: items.length === 0 ? 'Rekaman browsing (' + files.length + ' frame, 10 terakhir)' : undefined,
+      });
+    }
+    await sendMediaGroup(key, items);
+    return { ok: true, kind: 'album', frames: last.length };
+  } catch (e) {
+    log('gagal kirim album rekaman: ' + String((e && e.message) || e).slice(0, 120));
+    return { ok: false };
+  }
 }
 
 // Nyalakan live browser DI DALAM chat: relay frame + tombol kontrol.
@@ -478,6 +523,13 @@ async function deliverTurn(chatId, text) {
     } catch (e) {
       log('relay frame gagal: ' + String((e && e.message) || e).slice(0, 120));
     }
+    // Rekaman sesi browsing dikirim setelah giliran selesai.
+    try {
+      const rec = await publishRecording(chatId);
+      if (rec.ok) log('rekaman browsing terkirim: ' + rec.kind + ' (' + rec.frames + ' frame)');
+    } catch (e) {
+      log('gagal terbit rekaman: ' + String((e && e.message) || e).slice(0, 120));
+    }
   }
   return r;
 }
@@ -646,6 +698,11 @@ async function handleCallbackQuery(update) {
   }
   // Tombol kontrol live browser (prefix gb:) - bekerja langsung di chat.
   if (data.startsWith('gb:')) {
+    if (data === 'gb:record') {
+      const rec = await publishRecording(chatId);
+      if (!rec.ok) await say('Belum ada rekaman browsing untuk sesi ini.');
+      return;
+    }
     const act = await liveChat.onAction(chatId, data);
     if (act.kind === 'instruction' && act.action) {
       const r = await relayInstruction(chatId, act.action);

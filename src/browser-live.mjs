@@ -5,7 +5,16 @@
 // back, reload) -> pesan diteruskan ke sesi cloud, agen menjalankan aksi di
 // browser Playwright-nya, frame berikutnya dikirim lagi ke chat.
 import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
 import { log } from './log.mjs';
+import { CFG } from './config.mjs';
+
+const MAX_RECORD = 60;
+
+function safeName(chatId) {
+  return String(chatId || 'x').replace(/[^a-zA-Z0-9_-]/g, '_');
+}
 
 export const VIEW = { width: 1280, height: 900 };
 
@@ -17,6 +26,7 @@ export const LB = {
   RELOAD: 'gb:reload',
   TYPE: 'gb:type',
   STOP: 'gb:stop',
+  RECORD: 'gb:record',
   RESUME: 'gb:resume',
   TAKE: 'gb:take',
   ZONE: 'gb:z',
@@ -32,6 +42,7 @@ export function liveKeyboard(manual) {
     [btn('↙️', LB.ZONE + '6'), btn('⬇️', LB.ZONE + '7'), btn('↘️', LB.ZONE + '8')],
     [btn('🔼 scroll', LB.UP), btn('🔽 scroll', LB.DOWN)],
     [btn('⌨️ Ketik', LB.TYPE), btn('🔙 Back', LB.BACK), btn('🔄 Reload', LB.RELOAD)],
+    [btn('🎬 Rekaman', LB.RECORD)],
     [manual ? btn('Kembali ke bot', LB.RESUME) : btn('Ambil alih', LB.TAKE)],
   ];
 }
@@ -57,6 +68,49 @@ export function buildCaption(meta) {
   return parts.join('\n').slice(0, 1000);
 }
 
+// Susun video rekaman dari frame sesi (ffmpeg). Resolve false kalau ffmpeg
+// tidak tersedia atau gagal.
+export function encodeVideo(dir, files, out, opts = {}) {
+  const spawnFn = opts.spawn || spawn;
+  const timeoutMs = Number(opts.timeoutMs || 150000);
+  const list = (files || []).map((f) => path.join(dir, f));
+  if (!list.length) { resolve(false); return; }
+  // Concat demuxer: bisa campur PNG dan JPEG (ekstensi ikut format asli).
+  const listFile = path.join(dir, 'frames.txt');
+  try {
+    fs.writeFileSync(listFile, list.map((f) => "file '" + f.replace(/'/g, "'\\''") + "'").join('\n'), 'utf8');
+  } catch (e) {
+    resolve(false);
+    return;
+  }
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (ok) => { if (!done) { done = true; resolve(ok); } };
+    let child;
+    try {
+      child = spawnFn('ffmpeg', [
+        '-y', '-f', 'concat', '-safe', '0', '-i', listFile,
+        '-vf', 'scale=640:-2', '-r', String(opts.fps || 3),
+        '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', out,
+      ], { stdio: ['ignore', 'ignore', 'pipe'] });
+    } catch (e) {
+      finish(false);
+      return;
+    }
+    const timer = setTimeout(() => {
+      try { child.kill('SIGKILL'); } catch { /* abaikan */ }
+      finish(false);
+    }, timeoutMs);
+    child.on('error', () => { clearTimeout(timer); finish(false); });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      let ok = false;
+      try { ok = code === 0 && fs.existsSync(out) && fs.statSync(out).size > 500; } catch { ok = false; }
+      finish(ok);
+    });
+  });
+}
+
 export class LiveChat {
   constructor(opts = {}) {
     this.sendPhoto = opts.sendPhoto;
@@ -65,15 +119,68 @@ export class LiveChat {
     this.log = opts.log || log;
     this.state = new Map();
     this.throttleMs = opts.throttleMs != null ? Number(opts.throttleMs) : 4000;
+    this.dataDir = opts.dataDir || CFG.dataDir;
+    this.spawn = opts.spawn || spawn;
     this.maxFrames = opts.maxFrames || 1;
   }
 
   st(chatId) {
     const key = String(chatId);
     if (!this.state.has(key)) {
-      this.state.set(key, { photoIds: [], pendingType: false, manual: false, lastSentAt: 0 });
+      this.state.set(key, { photoIds: [], pendingType: false, manual: false, lastSentAt: 0, recorded: 0 });
     }
     return this.state.get(key);
+  }
+
+  // Folder rekaman sesi untuk satu chat.
+  recordingDir(chatId) {
+    return path.join(this.dataDir, 'sessions', safeName(chatId));
+  }
+
+  // Simpan frame ke rekaman sesi (dipakai untuk video replay).
+  async recordFrame(chatId, buffer) {
+    const key = String(chatId);
+    const s = this.st(key);
+    const dir = this.recordingDir(key);
+    try {
+      await fs.promises.mkdir(dir, { recursive: true });
+      s.recorded += 1;
+      // Ekstensi ikut format asli: PNG tidak boleh disimpan sebagai .jpg
+      // (ffmpeg akan salah decode).
+      const isPng = buffer.length > 3 && buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e;
+      const isJpg = buffer.length > 2 && buffer[0] === 0xff && buffer[1] === 0xd8;
+      const ext = isPng ? '.png' : (isJpg ? '.jpg' : '.bin');
+      const name = 'frame_' + String(s.recorded).padStart(4, '0') + ext;
+      await fs.promises.writeFile(path.join(dir, name), buffer);
+      // Buang frame paling lama supaya folder tidak tumbuh tanpa batas.
+      const files = this.recordingFiles(chatId);
+      while (files.length > MAX_RECORD) {
+        const old = files.shift();
+        try { await fs.promises.unlink(path.join(dir, old)); } catch { /* abaikan */ }
+      }
+      return name;
+    } catch (e) {
+      this.log('gagal rekam frame: ' + String((e && e.message) || e).slice(0, 100));
+      return null;
+    }
+  }
+
+  // Daftar file frame rekaman (urutan waktu).
+  recordingFiles(chatId) {
+    const dir = this.recordingDir(chatId);
+    try {
+      return fs.readdirSync(dir).filter((f) => /^frame_\d+[.](jpg|png)$/.test(f)).sort();
+    } catch {
+      return [];
+    }
+  }
+
+  async clearRecording(chatId) {
+    const dir = this.recordingDir(chatId);
+    for (const f of this.recordingFiles(chatId)) {
+      try { await fs.promises.unlink(path.join(dir, f)); } catch { /* abaikan */ }
+    }
+    this.st(chatId).recorded = 0;
   }
 
   // Frame baru dari relay -> kirim foto + keyboard ke chat.
