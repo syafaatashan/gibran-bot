@@ -10,7 +10,7 @@ import {
   pool, ensureAccount, handleCreditExhausted, chainLabels, currentAccount,
   rotate, rotateRobust, creditSummary, signinStatus, claimCheckin, importChainFromEnv, mergeChainFromBody,
   leaseForChat, setChatLease, clearChatLease, migrateChatContext, tokenForLabel, agentIdForLabel,
-  armFault, clearFault, faultFor,
+  armFault, clearFault, faultFor, adoptAccount,
 } from './supervisor.mjs';
 import { runExec } from './mcode.mjs';
 import {
@@ -371,6 +371,19 @@ async function cloudTurn(chatId, text) {
   let sid = lease && lease.sessionId;
   let first = false;
   let token = null;
+  // Kalau lease memakai akun milik user lain -> jangan dipakai, pindah ke akun sendiri.
+  if (label && sid) {
+    try {
+      const own = adoptAccount(label, key);
+      if (own && own.adopted === false) {
+        log('sesi memakai akun user lain (' + (own.owner || '?') + ') -> pindah ke akun sendiri');
+        label = '';
+        sid = '';
+      }
+    } catch (e) {
+      log('gagal cek kepemilikan akun: ' + String((e && e.message) || e).slice(0, 120));
+    }
+  }
   if (!label || !sid) {
     // Akun per user: ensureAccount(chatId) memakai/berikan akun sticky milik
     // user itu saja, jadi memori, drive, dan sesi tiap user tidak bercampur.

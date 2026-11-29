@@ -86,6 +86,22 @@ export async function agentIdForLabel(label) {
   return pool.agentIdFor(label);
 }
 
+// Akun yang dipakai lease user ini: tandai kepemilikan bila belum ada.
+export function adoptAccount(label, chatId) {
+  const l = String(label || '');
+  const key = String(chatId || '');
+  const acc = pool.accounts.find((a) => a && String(a.label || a.email || '') === l);
+  if (!acc) return { ok: false, reason: 'akun tidak ada di pool' };
+  const owner = String(acc.owner || '');
+  if (!owner) {
+    acc.owner = key;
+    pool.persist();
+    return { ok: true, adopted: true };
+  }
+  if (owner === key) return { ok: true, adopted: true, owner };
+  return { ok: false, adopted: false, owner, reason: 'akun dipakai user lain' };
+}
+
 export async function ensureAccount(chatId) {
   // Isolasi per user: kalau ada chatId, pakai/berikan akun KHUSUS user itu.
   // Akun global (current) tidak boleh dipakai bersama antar user.
