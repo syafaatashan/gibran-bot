@@ -164,12 +164,29 @@ export async function assignStickyAccount(chatId, opts = {}) {
   for (const c of kandidat) {
     const acc = c.acc;
     const label = c.label;
+    // Akun tanpa agent cloud tidak bisa dipakai (session 404). Tandai mati
+    // lalu lanjut ke kandidat berikutnya.
+    let agentId = '';
+    try {
+      agentId = await agentIdFor(pool, label);
+    } catch (e) {
+      acc.dead = true;
+      acc.deadReason = 'no_agent';
+      try { pool.persist(); } catch { /* abaikan */ }
+      continue;
+    }
+    if (!agentId) {
+      acc.dead = true;
+      acc.deadReason = 'no_agent';
+      try { pool.persist(); } catch { /* abaikan */ }
+      continue;
+    }
     const reserved = Array.from(new Set((prof.reservedAccounts || []).concat([label])));
     // Tandai kepemilikan di pool: akun ini milik user ini, tidak boleh dipakai user lain.
     acc.owner = key;
     saveProfile(key, { accountLabel: label, reservedAccounts: reserved });
     try { pool.persist(); } catch { /* abaikan */ }
-    return { label, agentId: await agentIdFor(pool, label) };
+    return { label, agentId: agentId };
   }
   throw new Error(
     'tidak ada akun pool tersisa untuk pengguna ' + key
