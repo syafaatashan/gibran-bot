@@ -608,7 +608,7 @@ const HELP_TEXT = [
 const PROMPT_SCAN = 'Cari lowongan baru sesuai preferensi saya. Ikuti protokol frame browser: tulis frame_latest.png dan frame_status.json setiap langkah penting, simpan hasil ke /workspace/output/Job_Listings.csv, lalu ringkas temuan dalam pesan pendek.';
 const PROMPT_CV = 'Lengkapi CV master saya. Tanya satu data per giliran, jangan menggila.';
 const PROMPT_APPLY = 'Siapkan bahan lamaran untuk lowongan yang saya pilih: resume_tailored.md, cover_letter.md, followup_email.md, isi formulir di browser, tampilkan ringkasan plus screenshot, dan tunggu persetujuan saya sebelum submit.';
-const PROMPT_BROWSER_START = 'Buka browser sekarang (Chromium/Playwright di sandboxmu), ambil screenshot viewport, lalu tulis frame_status.json (goal, url, step, caption) dan frame_latest.png ke /workspace/output. Setelah itu jelaskan singkat apa yang terlihat di layar.';
+const PROMPT_BROWSER_START = 'Buka browser sekarang (Chromium/Playwright di sandboxmu).Ambil screenshot viewport SETIAP langkah penting (minimal 5 frame: halaman awal, hasil pencarian, tiap lowongan yang dibuka, form jika ada), dan tiap kali tulis ulang frame_status.json (goal, url, step, caption) plus frame_latest.png ke /workspace/output. Frame-fre itu diputar ulang sebagai rekaman video di chat user. Setelah selesai, jelaskan singkat apa yang terlihat.';
 
 async function handleCommand(msg) {
   const chatId = msg.chat && msg.chat.id;

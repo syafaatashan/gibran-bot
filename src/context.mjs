@@ -69,8 +69,12 @@ export function buildContextBundle() {
     'Supaya user bisa melihat dan mengambil alih browser yang kamu jalankan:\n' +
     '1. Sebelum mulai browsing, tulis file /workspace/output/frame_status.json berisi JSON\n' +
     '   { "goal": "...", "url": "...", "step": "...", "caption": "..." }.\n' +
-    '2. Setelah tiap langkah penting, tulis ulang frame_status.json dengan step terbaru, lalu\n' +
-    '   simpan screenshot viewport ke /workspace/output/frame_latest.png (format PNG).\n' +
+    '2. Setelah tiap langkah penting (minimal 5 frame per sesi: halaman awal, hasil\n' +
+    '   pencarian, tiap lowongan yang dibuka, form lamaran kalau ada), tulis ulang\n' +
+    '   frame_status.json dengan step terbaru, lalu simpan screenshot viewport ke\n' +
+    '   /workspace/output/frame_latest.png (format PNG).\n' +
+    '   Nama file boleh bernomor (frame_latest_1.png, frame_latest_2.png) - semua\n' +
+    '   dikumpulkan jadi rekaman video browsing yang diputar di chat user.\n' +
     '3. Semua artefak lain (CSV lowongan, CV, cover letter) simpan di /workspace/output.\n' +
     '4. Kalau user mengirim "INSTRUKSI USER (live view)" atau "INSTRUKSI USER (chat)", itu perintah\n' +
     '   langsung: kerjakan di browser, lalu tulis frame baru dan balas singkat hasilnya.\n' +
